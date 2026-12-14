@@ -60,7 +60,7 @@ jobs:
           printf 'HiddenServiceDir /var/lib/tor/hs\n' > "$HOME/tor-browser/Browser/TorBrowser/Tor/torrc"
           printf '#!/bin/sh\necho hi\n' > /tmp/efdlab/invoice.pdf.sh && chmod +x /tmp/efdlab/invoice.pdf.sh
           sha256sum /tmp/efdlab/invoice.pdf.sh > /tmp/bad.txt
-          sudo ./linux/efd.sh -o /tmp/efd_out -i iocs/darkweb_iocs.sample.csv -H /tmp/bad.txt -s none
+          sudo bash linux/efd.sh -o /tmp/efd_out -i iocs/darkweb_iocs.sample.csv -H /tmp/bad.txt -s none
           out=$(ls -d /tmp/efd_out/EFD_Linux_*/ | head -1)
           for f in Darkweb_Indicators.csv Darkweb_Summary.txt Malware_Indicators.csv Malware_Summary.txt EFD_Verdict.txt SHA256_Manifest.txt; do
             test -f "$out/$f" || { echo "missing $f"; exit 1; }
