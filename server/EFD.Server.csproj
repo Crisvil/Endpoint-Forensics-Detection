@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>EFD.Server</RootNamespace>
+    <AssemblyName>EFD.Server</AssemblyName>
+    <Version>1.3.0</Version>
+    <Product>EFD Admin Console - Endpoint Forensics &amp; Detection</Product>
+    <Company>Endpoint Forensics &amp; Detection</Company>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationIcon>..\assets\efd.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="BuildTimeUtc" Value="$([System.DateTime]::UtcNow.ToString('o'))" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <PackageReference Include="Anthropic" Version="13.20.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="8.0.1" />
+    <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\assets\efd-icon-256.png" Link="wwwroot\efd-icon.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="..\shared\PdfReport.cs" Link="shared\PdfReport.cs" />
+    <Compile Include="..\shared\SignaturePack.cs" Link="shared\SignaturePack.cs" />
+    <Compile Include="..\shared\Owasp.cs" Link="shared\Owasp.cs" />
+    <Compile Include="..\shared\ThreatCatalog.cs" Link="shared\ThreatCatalog.cs" />
+    <Compile Include="..\shared\VpnVendors.cs" Link="shared\VpnVendors.cs" />
+    <Compile Include="..\shared\XlsxWriter.cs" Link="shared\XlsxWriter.cs" />
+    <Compile Include="..\shared\Remediation.cs" Link="shared\Remediation.cs" />
+    <EmbeddedResource Include="..\assets\efd-logo-light.png" LogicalName="EFD.logo-light.png" />
+    <EmbeddedResource Include="..\assets\efd-logo-owner-dark.png" LogicalName="EFD.logo-dark.png" />
+  </ItemGroup>
+
+</Project>

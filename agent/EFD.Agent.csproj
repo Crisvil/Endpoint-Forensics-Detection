@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>EFD.Agent</RootNamespace>
+    <AssemblyName>EFD_Agent</AssemblyName>
+    <Version>3.6.0</Version>
+    <Product>EFD Agent</Product>
+    <Company>Endpoint Forensics &amp; Detection</Company>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationIcon>..\assets\efd.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="8.0.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <Compile Include="..\shared\SignaturePack.cs" Link="shared\SignaturePack.cs" />
+    <Compile Include="..\shared\Owasp.cs" Link="shared\Owasp.cs" />
+    <Compile Include="..\shared\ThreatCatalog.cs" Link="shared\ThreatCatalog.cs" />
+    <Compile Include="..\shared\VpnVendors.cs" Link="shared\VpnVendors.cs" />
+    <Compile Include="..\shared\OsName.cs" Link="shared\OsName.cs" />
+    <Compile Include="..\shared\DriveRemoval.cs" Link="shared\DriveRemoval.cs" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+  </ItemGroup>
+
+</Project>

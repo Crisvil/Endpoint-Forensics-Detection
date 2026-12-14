@@ -1,0 +1,26 @@
+[Unit]
+Description=EFD Admin Console
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=efd
+Group=efd
+Environment=EFD_DATA=/var/lib/efd-server
+Environment=EFD_PORT=8443
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
+ExecStart=/opt/efd-server/EFD.Server
+WorkingDirectory=/opt/efd-server
+Restart=on-failure
+RestartSec=10
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/efd-server
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

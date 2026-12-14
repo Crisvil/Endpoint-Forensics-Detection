@@ -1,0 +1,15 @@
+[Unit]
+Description=EFD Agent (reports to the EFD Admin Console)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+Environment=EFD_AGENT_DATA=/var/lib/efd-agent
+ExecStart=/opt/efd-agent/EFD_Agent run
+Restart=on-failure
+RestartSec=30
+# Runs as root because the EFD scans read every user's files and processes.
+
+[Install]
+WantedBy=multi-user.target

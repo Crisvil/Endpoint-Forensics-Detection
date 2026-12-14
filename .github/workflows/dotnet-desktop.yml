@@ -1,0 +1,276 @@
+name: Build and Lint
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  powershell-lint:
+    name: PowerShell syntax & PSScriptAnalyzer
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Parse all scripts (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $failed = $false
+          Get-ChildItem -Path . -Filter *.ps1 -Recurse | ForEach-Object {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) {
+              $failed = $true
+              $errors | ForEach-Object { Write-Host "::error file=$($_.Extent.File),line=$($_.Extent.StartLineNumber)::$($_.Message)" }
+            } else { Write-Host "OK  $($_.Name)" }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Run PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $results = Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error, Warning `
+            -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions, PSUseSingularNouns, PSAvoidUsingPositionalParameters
+          $results | Format-Table -AutoSize
+          if ($results | Where-Object Severity -eq 'Error') { exit 1 }
+
+  linux:
+    name: EFD for Linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Syntax and ShellCheck
+        run: |
+          bash -n linux/efd.sh linux/install.sh
+          shellcheck -S error linux/efd.sh linux/install.sh
+
+      - name: Run efd.sh against a planted lab
+        run: |
+          sudo apt-get install -y -q yara
+          mkdir -p "$HOME/tor-browser/Browser/TorBrowser/Tor" /tmp/efdlab
+          printf 'HiddenServiceDir /var/lib/tor/hs\n' > "$HOME/tor-browser/Browser/TorBrowser/Tor/torrc"
+          printf '#!/bin/sh\necho hi\n' > /tmp/efdlab/invoice.pdf.sh && chmod +x /tmp/efdlab/invoice.pdf.sh
+          sha256sum /tmp/efdlab/invoice.pdf.sh > /tmp/bad.txt
+          sudo ./linux/efd.sh -o /tmp/efd_out -i iocs/darkweb_iocs.sample.csv -H /tmp/bad.txt -s none
+          out=$(ls -d /tmp/efd_out/EFD_Linux_*/ | head -1)
+          for f in Darkweb_Indicators.csv Darkweb_Summary.txt Malware_Indicators.csv Malware_Summary.txt EFD_Verdict.txt SHA256_Manifest.txt; do
+            test -f "$out/$f" || { echo "missing $f"; exit 1; }
+          done
+          cat "$out/EFD_Verdict.txt"
+          grep -q 'onion (hidden) service' "$out/Darkweb_Indicators.csv"
+          grep -q 'Known-bad hash' "$out/Malware_Indicators.csv"
+          grep -q 'Double extension' "$out/Malware_Indicators.csv"
+
+  admin-console:
+    name: Admin Console + Agent end to end
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Console, enrollment, remote scan, revoke
+        run: |
+          shellcheck server/tests/e2e.sh server/deploy/install-server.sh agent/deploy/install-agent.sh installer/build.sh installer/get-yara.sh
+          sudo -E env "PATH=$PATH" bash server/tests/e2e.sh
+
+  build:
+    name: Build EFD launcher
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        configuration: [ Debug, Release ]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: dotnet build IRTriageLauncher.csproj -c ${{ matrix.configuration }}
+
+      - name: Build EFD Dashboard
+        run: dotnet build dashboard/EFDDashboard.csproj -c ${{ matrix.configuration }}
+
+      - name: Build EFD Admin Console and EFD Agent
+        run: |
+          dotnet build server/EFD.Server.csproj -c ${{ matrix.configuration }}
+          dotnet build agent/EFD.Agent.csproj -c ${{ matrix.configuration }}
+
+      - name: Publish single-file exe
+        if: matrix.configuration == 'Release'
+        run: >
+          dotnet publish IRTriageLauncher.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish
+
+      - name: Upload artifact
+        if: matrix.configuration == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: EFD_Tool-win-x64
+          path: publish/EFD_Tool.exe
+
+  smoke-test:
+    # GitHub's powershell/pwsh shells set $ErrorActionPreference = 'Stop'; each step
+    # resets it to 'Continue' so the scripts behave as they do in a normal console.
+    # The wrapper also exits with $LASTEXITCODE, and native tools the scripts call
+    # (e.g. 'query user' with no sessions) return 1, so it is cleared after each script;
+    # a script that throws still fails the step.
+    name: Run scripts and exe on Windows
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: quick_triage.ps1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          .\quick_triage.ps1 -OutputRoot "$env:RUNNER_TEMP\IR"
+          $global:LASTEXITCODE = 0
+
+      - name: WE_IR.ps1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          .\WE_IR.ps1 -OutputRoot "$env:RUNNER_TEMP\IR" -MaxEvents 100
+          $global:LASTEXITCODE = 0
+          $errs = Get-ChildItem "$env:RUNNER_TEMP\IR" -Recurse -Filter Errors.txt
+          foreach ($e in $errs) { Write-Host "::warning::Section errors in $($e.FullName)"; Get-Content $e.FullName }
+
+      - name: EFD.ps1 (with sample IOCs and a planted Tor artifact)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Plant harmless stand-ins so the detection path runs end to end on a clean runner.
+          $fake = Join-Path $env:USERPROFILE 'Desktop\Tor Browser\Browser\TorBrowser\Tor'
+          New-Item -ItemType Directory -Path $fake -Force | Out-Null
+          Set-Content -Path (Join-Path $fake 'torrc') -Value 'SocksPort 9150'
+          .\EFD.ps1 -OutputRoot "$env:RUNNER_TEMP\EFD" -IocFile .\iocs\darkweb_iocs.sample.csv
+          $global:LASTEXITCODE = 0
+          $out = Get-ChildItem "$env:RUNNER_TEMP\EFD" -Directory | Select-Object -First 1
+          foreach ($f in 'Darkweb_Indicators.csv', 'Darkweb_Quarantine_Candidates.csv', 'Darkweb_Summary.txt', 'SHA256_Manifest.csv') {
+            if (-not (Test-Path (Join-Path $out.FullName $f))) { throw "EFD.ps1 did not write $f" }
+          }
+          Get-Content (Join-Path $out.FullName 'Darkweb_Summary.txt')
+          if (-not (Import-Csv (Join-Path $out.FullName 'Darkweb_Indicators.csv') | Where-Object Category -eq 'Software')) {
+            throw 'EFD.ps1 missed the planted Tor Browser folder'
+          }
+          $errs = Join-Path $out.FullName 'Darkweb_Errors.txt'
+          if (Test-Path $errs) { Write-Host "::warning::EFD check errors"; Get-Content $errs }
+          Remove-Item (Join-Path $env:USERPROFILE 'Desktop\Tor Browser') -Recurse -Force
+
+      - name: EFD_Scan.ps1 (planted double-extension file, hash list, custom Defender scan)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $lab = Join-Path $env:RUNNER_TEMP 'efd_lab'
+          New-Item -ItemType Directory -Path $lab -Force | Out-Null
+          # A renamed copy of a harmless system binary: triggers the double-extension heuristic.
+          Copy-Item "$env:SystemRoot\System32\whoami.exe" (Join-Path $lab 'invoice.pdf.exe')
+          $hash = (Get-FileHash (Join-Path $lab 'invoice.pdf.exe') -Algorithm SHA256).Hash
+          Set-Content -Path (Join-Path $env:RUNNER_TEMP 'bad_hashes.txt') -Value $hash
+          .\EFD_Scan.ps1 -OutputRoot "$env:RUNNER_TEMP\EFD_Scan" -ScanType Custom -ScanPath $lab -SkipSignatureUpdate -HashListFile "$env:RUNNER_TEMP\bad_hashes.txt"
+          $global:LASTEXITCODE = 0
+          $out = Get-ChildItem "$env:RUNNER_TEMP\EFD_Scan" -Directory | Select-Object -First 1
+          foreach ($f in 'Malware_Indicators.csv', 'Malware_Quarantine_Candidates.csv', 'Malware_Summary.txt', 'Malware_FileInventory.csv', 'SHA256_Manifest.csv') {
+            if (-not (Test-Path (Join-Path $out.FullName $f))) { throw "EFD_Scan.ps1 did not write $f" }
+          }
+          Get-Content (Join-Path $out.FullName 'Malware_Summary.txt')
+          $ind = Import-Csv (Join-Path $out.FullName 'Malware_Indicators.csv')
+          if (-not ($ind | Where-Object { $_.Category -eq 'Heuristic' -and $_.Indicator -like 'Double extension*' })) { throw 'Double-extension heuristic missed invoice.pdf.exe' }
+          if (-not ($ind | Where-Object { $_.Category -eq 'Hash' -and $_.Severity -eq 'Critical' })) { throw 'Hash list match missed' }
+          $errs = Join-Path $out.FullName 'Malware_Errors.txt'
+          if (Test-Path $errs) { Write-Host "::warning::EFD_Scan check errors"; Get-Content $errs }
+
+      - name: WE_IR.ps1 -MalwareScan -ScanType None (combined verdict)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          .\WE_IR.ps1 -OutputRoot "$env:RUNNER_TEMP\IR_MS" -MaxEvents 10 -NoZip -MalwareScan -ScanType None
+          $global:LASTEXITCODE = 0
+          $v = Get-ChildItem "$env:RUNNER_TEMP\IR_MS" -Recurse -Filter EFD_Verdict.txt | Select-Object -First 1
+          if (-not $v) { throw 'WE_IR.ps1 did not write EFD_Verdict.txt' }
+          Get-Content $v.FullName
+
+      - name: persistence_checks.ps1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          .\persistence_checks.ps1 -OutputRoot "$env:RUNNER_TEMP\IR"
+          $global:LASTEXITCODE = 0
+
+      - name: netcap.ps1 (10 s)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          .\netcap.ps1 -Duration 10 -MaxSizeMB 64 -OutputRoot "$env:RUNNER_TEMP\IR"
+          $global:LASTEXITCODE = 0
+
+      - name: memdump.ps1 (no ProcDump, expect graceful skip)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          .\memdump.ps1 -OutputRoot "$env:RUNNER_TEMP\IR"
+          $global:LASTEXITCODE = 0
+
+      - name: Run the same scripts under PowerShell 7
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          .\quick_triage.ps1 -OutputRoot "$env:RUNNER_TEMP\IR7"
+          $global:LASTEXITCODE = 0
+          .\WE_IR.ps1 -OutputRoot "$env:RUNNER_TEMP\IR7" -MaxEvents 100 -NoZip
+          $global:LASTEXITCODE = 0
+          .\persistence_checks.ps1 -OutputRoot "$env:RUNNER_TEMP\IR7"
+          $global:LASTEXITCODE = 0
+          .\EFD.ps1 -OutputRoot "$env:RUNNER_TEMP\IR7"
+          $global:LASTEXITCODE = 0
+
+      - name: Publish and run the exe (all modes)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          dotnet publish IRTriageLauncher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+          foreach ($m in 'basic', 'advanced', 'darkweb', 'scan', 'full') {
+            Write-Host "=== --mode $m ==="
+            .\publish\EFD_Tool.exe --mode $m --scan-type none
+            if ($LASTEXITCODE -ne 0) { throw "EFD_Tool.exe --mode $m exited with $LASTEXITCODE" }
+          }
+          foreach ($f in 'Darkweb_Summary.txt', 'Malware_Summary.txt') {
+            if (-not (Get-ChildItem "$env:SystemDrive\EFD_Collection" -Recurse -Filter $f -ErrorAction SilentlyContinue)) { throw "Launcher wrote no $f" }
+          }
+
+      - name: List collected files
+        if: always()
+        shell: powershell
+        run: |
+          foreach ($d in "$env:RUNNER_TEMP\IR", "$env:RUNNER_TEMP\IR7", "$env:RUNNER_TEMP\EFD", "$env:RUNNER_TEMP\EFD_Scan", "$env:SystemDrive\IR_Collection", "$env:SystemDrive\AdvancedIR_Memory", "$env:SystemDrive\EFD_Collection") {
+            if (Test-Path $d) { Get-ChildItem $d -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 400 }
+          }
+          # Show what the launcher's heuristics flagged on this clean runner (false-positive check).
+          Get-ChildItem "$env:SystemDrive\AdvancedIR_Memory" -Recurse -Include Injection_Indicators.csv, AMSI_Bypass_Indicators.csv -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host "--- $($_.FullName)"; Import-Csv $_.FullName | Select-Object -First 20 | Format-Table -AutoSize | Out-String -Width 300 }

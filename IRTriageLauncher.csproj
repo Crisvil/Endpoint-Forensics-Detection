@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>IRTriageLauncher</RootNamespace>
+    <AssemblyName>EFD_Tool</AssemblyName>
+    <Version>3.6.0</Version>
+    <Product>EFD - Endpoint Forensics &amp; Detection</Product>
+    <Company>Endpoint Forensics &amp; Detection</Company>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationIcon>assets\efd.ico</ApplicationIcon>
+    <!-- Only compile the launcher; the repo root also holds scripts and docs. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="IR_Triage_Launcher.cs" />
+    <!-- EFD modules, used by the darkweb, scan and full modes. -->
+    <EmbeddedResource Include="EFD.ps1" LogicalName="EFD.ps1" />
+    <EmbeddedResource Include="EFD_Scan.ps1" LogicalName="EFD_Scan.ps1" />
+  </ItemGroup>
+
+</Project>

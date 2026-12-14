@@ -1,0 +1,4 @@
+# Known-bad SHA-256 hashes for EFD_Scan.ps1 -HashListFile.
+# One per line, or paste any text/CSV: every 64-hex-character string is used.
+# Placeholder below; replace with hashes from your threat intel or case.
+0000000000000000000000000000000000000000000000000000000000000000

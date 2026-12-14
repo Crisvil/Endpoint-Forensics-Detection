@@ -1,0 +1,29 @@
+{
+  "_comment": "EFD minimum safe versions (baseline 2026-12). An installed version below 'min' is reported as outdated. 'exploited': the product family has vulnerabilities on the CISA Known Exploited Vulnerabilities list, so outdated installs are High instead of Medium. 'min' = '*' flags every install (end-of-support products). 'versionFromName' is a regex whose first group is the version when DisplayVersion is not useful. Keep this file current: winget results are used as well when winget is present.",
+  "baseline": "2026-12",
+  "apps": [
+    { "name": "^Google Chrome$", "family": "Google Chrome", "min": "138.0", "exploited": true, "winget": "Google.Chrome", "url": "https://www.google.com/chrome/" },
+    { "name": "^Microsoft Edge$", "family": "Microsoft Edge", "min": "138.0", "exploited": true, "winget": "Microsoft.Edge", "url": "https://www.microsoft.com/edge/download" },
+    { "name": "^Mozilla Firefox( ESR)?\\b", "family": "Mozilla Firefox", "min": "140.0", "exploited": true, "winget": "Mozilla.Firefox", "url": "https://www.mozilla.org/firefox/new/" },
+    { "name": "^Tor Browser", "family": "Tor Browser", "min": "14.5", "exploited": true, "winget": "TorProject.TorBrowser", "url": "https://www.torproject.org/download/" },
+    { "name": "^Brave\\b", "family": "Brave", "min": "1.80", "exploited": true, "winget": "Brave.Brave", "url": "https://brave.com/download/" },
+    { "name": "^Opera( Stable)?\\b", "family": "Opera", "min": "119.0", "exploited": true, "winget": "Opera.Opera", "url": "https://www.opera.com/download" },
+    { "name": "^Adobe Acrobat( Reader)?( DC| \\(64-bit\\))?", "family": "Adobe Acrobat / Reader", "min": "25.001", "exploited": true, "winget": "Adobe.Acrobat.Reader.64-bit", "url": "https://get.adobe.com/reader/" },
+    { "name": "^Adobe Flash Player", "family": "Adobe Flash Player (end of support)", "min": "*", "exploited": true, "winget": "", "url": "https://www.adobe.com/products/flashplayer/end-of-life.html" },
+    { "name": "^Foxit (PDF )?Reader", "family": "Foxit PDF Reader", "min": "2025.1", "exploited": true, "winget": "Foxit.FoxitReader", "url": "https://www.foxit.com/pdf-reader/" },
+    { "name": "^Java( \\d+)? Update (\\d+)", "family": "Oracle Java 8", "min": "441", "versionFromName": "Update (\\d+)", "exploited": true, "winget": "Oracle.JavaRuntimeEnvironment", "url": "https://www.java.com/download/" },
+    { "name": "^7-Zip\\b", "family": "7-Zip", "min": "24.09", "exploited": true, "winget": "7zip.7zip", "url": "https://www.7-zip.org/download.html" },
+    { "name": "^WinRAR\\b", "family": "WinRAR", "min": "7.13", "exploited": true, "winget": "RARLab.WinRAR", "url": "https://www.win-rar.com/download.html" },
+    { "name": "^VLC media player", "family": "VLC media player", "min": "3.0.21", "exploited": false, "winget": "VideoLAN.VLC", "url": "https://www.videolan.org/vlc/" },
+    { "name": "^Zoom( Workplace)?\\b", "family": "Zoom Workplace", "min": "6.3.0", "exploited": false, "winget": "Zoom.Zoom", "url": "https://zoom.us/download" },
+    { "name": "^Notepad\\+\\+", "family": "Notepad++", "min": "8.8.2", "exploited": false, "winget": "Notepad++.Notepad++", "url": "https://notepad-plus-plus.org/downloads/" },
+    { "name": "^Microsoft Teams classic|^Teams Machine-Wide Installer", "family": "Microsoft Teams classic (end of support)", "min": "*", "exploited": false, "winget": "Microsoft.Teams", "url": "https://www.microsoft.com/microsoft-teams/download-app" },
+    { "name": "^Microsoft Office .*(2007|2010|2013|2016|2019)\\b", "family": "Microsoft Office (end of support)", "min": "*", "exploited": true, "winget": "", "url": "https://www.microsoft.com/microsoft-365/microsoft-office" },
+    { "name": "^PuTTY release", "family": "PuTTY", "min": "0.81", "exploited": false, "winget": "PuTTY.PuTTY", "url": "https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html" },
+    { "name": "^WinSCP\\b", "family": "WinSCP", "min": "6.3", "exploited": false, "winget": "WinSCP.WinSCP", "url": "https://winscp.net/eng/download.php" },
+    { "name": "^Python 2\\.", "family": "Python 2 (end of support)", "min": "*", "exploited": false, "winget": "", "url": "https://www.python.org/downloads/" },
+    { "name": "^Git( version [\\d.]+)?$", "family": "Git for Windows", "min": "2.45.1", "exploited": false, "winget": "Git.Git", "url": "https://git-scm.com/download/win" },
+    { "name": "^TeamViewer\\b", "family": "TeamViewer", "min": "15.60", "exploited": false, "winget": "TeamViewer.TeamViewer", "url": "https://www.teamviewer.com/download/" },
+    { "name": "^AnyDesk\\b", "family": "AnyDesk", "min": "9.0", "exploited": false, "winget": "AnyDeskSoftwareGmbH.AnyDesk", "url": "https://anydesk.com/download" }
+  ]
+}

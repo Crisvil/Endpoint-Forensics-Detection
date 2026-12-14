@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EFD Admin Console</title>
+<link rel="icon" href="efd-icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="auth" class="auth hidden">
+  <form id="authForm" class="card authcard" autocomplete="on">
+    <div class="brand"><img src="efd-icon.png" alt=""><div><b>EFD Admin Console</b><span>Endpoint Forensics &amp; Detection</span></div></div>
+    <h2 id="authTitle">Sign in</h2>
+    <p id="authHint" class="muted"></p>
+    <label id="authCodeRow" class="hidden">Invitation code<input id="authCode" autocomplete="off" maxlength="40" placeholder="XXXXX-XXXXX-XXXXX"></label>
+    <label>Username<input id="authUser" name="username" autocomplete="username" required maxlength="64"></label>
+    <label>Password<input id="authPass" name="password" type="password" autocomplete="current-password" required></label>
+    <label id="authPass2Row" class="hidden">Confirm password<input id="authPass2" type="password" autocomplete="new-password"></label>
+    <div id="authError" class="error"></div>
+    <button id="authBtn" class="primary" type="submit">Sign in</button>
+    <button id="authAlt" class="linkbtn" type="button">Have an invitation code? Create an account</button>
+    <p class="muted small">Server certificate SHA-256: <code id="authFp"></code></p>
+  </form>
+</div>
+
+<div id="shell" class="shell hidden">
+  <header class="topbar">
+    <div class="brand"><img src="efd-icon.png" alt=""><div><b>EFD Admin Console</b><span>Endpoint Forensics &amp; Detection</span></div></div>
+    <div class="topstats" id="topStats"></div>
+    <div class="topright"><span id="who" class="muted"></span><button id="themeBtn" class="ghost" title="Switch theme: dark, light, slate purple (Settings has more)">Theme</button><button id="refreshBtn" class="ghost" title="Refresh">Refresh</button><button id="logoutBtn" class="ghost">Sign out</button></div>
+  </header>
+  <nav class="side" id="nav">
+    <a data-view="overview">Overview</a>
+    <a data-view="endpoints">Endpoints</a>
+    <a data-view="findings">Findings</a>
+    <a data-view="quarantine">Quarantine</a>
+    <a data-view="siem">SIEM search</a>
+    <a data-view="siemAlerts">Alerts <span id="siemBadge" class="navbadge hidden"></span></a>
+    <a data-view="siemRules">Detection rules</a>
+    <a data-view="owasp">OWASP Top 10</a>
+    <a data-view="assessment">Assessment</a>
+    <a data-view="remediation">Remediation</a>
+    <a data-view="jobs">Scans</a>
+    <a data-view="enroll">Add endpoints</a>
+    <a data-view="installer">Endpoint installer</a>
+    <a data-view="updates">Updates</a>
+    <a data-view="audit">Audit log</a>
+    <a data-view="guide">Installation guide</a>
+    <a data-view="settings">Settings</a>
+    <div id="verText" class="ver muted small"></div>
+  </nav>
+  <main id="main" class="main"></main>
+  <div id="liveAlert" class="livealert hidden" role="alert"></div>
+  <aside id="details" class="details hidden"></aside>
+</div>
+
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h3 id="dlgTitle"></h3>
+    <div id="dlgBody"></div>
+    <div id="dlgError" class="error"></div>
+    <div class="row end"><button value="cancel" class="ghost" id="dlgCancel" formnovalidate>Cancel</button><button value="ok" class="primary" id="dlgOk">OK</button></div>
+  </form>
+</dialog>
+</body>
+</html>

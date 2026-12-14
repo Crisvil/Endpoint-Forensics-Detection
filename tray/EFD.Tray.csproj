@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- Plain Win32 (Shell_NotifyIcon) instead of Windows Forms: no desktop framework needed, so the
+         program stays small when trimmed and builds on Linux like the rest of EFD. Windows only. -->
+    <RootNamespace>EFD.Tray</RootNamespace>
+    <AssemblyName>EFD_Tray</AssemblyName>
+    <Version>3.6.0</Version>
+    <Product>EFD - Endpoint Forensics &amp; Detection</Product>
+    <Description>EFD tray icon: keeps EFD in the notification area after the Dashboard is closed.</Description>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>..\assets\efd.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <PublishTrimmed>true</PublishTrimmed>
+  </PropertyGroup>
+
+</Project>

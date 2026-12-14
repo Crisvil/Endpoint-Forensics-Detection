@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- WPF without the markup compiler: XAML is embedded and loaded at runtime, so the app also builds
+         with SDKs that lack Microsoft.NET.Sdk.WindowsDesktop (e.g. Linux distro builds). -->
+    <StartupObject>EFD.Dashboard.Program</StartupObject>
+    <RootNamespace>EFD.Dashboard</RootNamespace>
+    <AssemblyName>EFD Dashboard</AssemblyName>
+    <Version>3.6.0</Version>
+    <Product>EFD - Endpoint Forensics &amp; Detection</Product>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>..\assets\efd.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+    <EmbeddedResource Include="Shell.xaml" LogicalName="EFD.Dashboard.Shell.xaml" />
+    <EmbeddedResource Include="Resources.xaml" LogicalName="EFD.Dashboard.Resources.xaml" />
+    <EmbeddedResource Include="..\assets\efd-icon-256.png" LogicalName="EFD.Dashboard.efd-icon-256.png" />
+    <EmbeddedResource Include="..\assets\efd-logo-light.png" LogicalName="EFD.Dashboard.efd-logo-light.png" />
+    <EmbeddedResource Include="..\assets\efd-logo-owner-dark.png" LogicalName="EFD.Dashboard.efd-logo-owner-dark.png" />
+    <Compile Include="..\shared\PdfReport.cs" Link="shared\PdfReport.cs" />
+    <Compile Include="..\shared\SignaturePack.cs" Link="shared\SignaturePack.cs" />
+    <Compile Include="..\shared\Owasp.cs" Link="shared\Owasp.cs" />
+    <Compile Include="..\shared\ThreatCatalog.cs" Link="shared\ThreatCatalog.cs" />
+    <Compile Include="..\shared\VpnVendors.cs" Link="shared\VpnVendors.cs" />
+    <Compile Include="..\shared\OsName.cs" Link="shared\OsName.cs" />
+    <Compile Include="..\shared\XlsxWriter.cs" Link="shared\XlsxWriter.cs" />
+    <Compile Include="..\shared\Remediation.cs" Link="shared\Remediation.cs" />
+    <Compile Include="..\shared\DriveRemoval.cs" Link="shared\DriveRemoval.cs" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+  </ItemGroup>
+
+</Project>

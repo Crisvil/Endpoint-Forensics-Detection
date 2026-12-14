@@ -1,0 +1,7 @@
+Type,Value,Description
+sha256,0000000000000000000000000000000000000000000000000000000000000000,Placeholder: SHA-256 of a known-bad binary
+ip,192.0.2.10,Placeholder (RFC 5737 documentation range): C2 or relay address from threat intel
+domain,example-market.onion,Placeholder: onion service from a case or intel feed
+domain,onion.example,Placeholder: tor2web gateway domain
+path,*\AppData\Roaming\*\tor.exe,Tor binary hidden in a roaming profile folder
+filename,svchost32.exe,Placeholder: renamed malware filename

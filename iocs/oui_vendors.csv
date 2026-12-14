@@ -1,0 +1,72 @@
+Prefix,Vendor,TypeHint
+00:50:56,VMware,virtual machine
+00:0C:29,VMware,virtual machine
+00:05:69,VMware,virtual machine
+00:1C:14,VMware,virtual machine
+08:00:27,Oracle VirtualBox,virtual machine
+00:15:5D,Microsoft Hyper-V,virtual machine
+52:54:00,QEMU/KVM,virtual machine
+00:16:3E,Xen,virtual machine
+B8:27:EB,Raspberry Pi,other
+DC:A6:32,Raspberry Pi,other
+E4:5F:01,Raspberry Pi,other
+D8:3A:DD,Raspberry Pi,other
+00:00:0C,Cisco,network device
+00:1B:54,Cisco,network device
+00:E0:4C,Realtek (PC network adapter),laptop/desktop
+00:1B:21,Intel (PC network adapter),laptop/desktop
+00:13:E8,Intel (PC network adapter),laptop/desktop
+00:1F:3B,Intel (PC network adapter),laptop/desktop
+00:21:6A,Intel (PC network adapter),laptop/desktop
+00:24:D7,Intel (PC network adapter),laptop/desktop
+00:14:22,Dell,laptop/desktop
+00:1A:A0,Dell,laptop/desktop
+00:21:70,Dell,laptop/desktop
+00:25:64,Dell,laptop/desktop
+00:1E:0B,Hewlett Packard,laptop/desktop
+00:21:5A,Hewlett Packard,laptop/desktop
+00:17:A4,Hewlett Packard,laptop/desktop
+00:09:6B,IBM/Lenovo,laptop/desktop
+00:21:CC,Lenovo,laptop/desktop
+00:1D:D8,Microsoft,laptop/desktop
+00:50:F2,Microsoft,laptop/desktop
+00:03:93,Apple,apple
+00:0A:95,Apple,apple
+00:1B:63,Apple,apple
+00:1E:C2,Apple,apple
+00:25:00,Apple,apple
+00:26:BB,Apple,apple
+00:23:12,Apple,apple
+00:1F:F3,Apple,apple
+00:17:F2,Apple,apple
+00:16:CB,Apple,apple
+00:14:51,Apple,apple
+3C:5A:B4,Google,other
+F4:F5:D8,Google,other
+F4:F5:E8,Google,other
+54:60:09,Google,other
+44:65:0D,Amazon,other
+F0:27:2D,Amazon,other
+00:12:47,Samsung,phone/tablet
+00:15:99,Samsung,other
+00:16:32,Samsung,phone/tablet
+00:1D:25,Samsung,phone/tablet
+00:09:5B,Netgear,network device
+00:14:6C,Netgear,network device
+00:1B:2F,Netgear,network device
+00:24:B2,Netgear,network device
+50:C7:BF,TP-Link,network device
+F4:F2:6D,TP-Link,network device
+14:CC:20,TP-Link,network device
+24:A4:3C,Ubiquiti,network device
+04:18:D6,Ubiquiti,network device
+80:2A:A8,Ubiquiti,network device
+F0:9F:C2,Ubiquiti,network device
+00:90:A9,Western Digital,other
+00:11:32,Synology,other
+00:08:9B,QNAP,other
+00:24:E4,Withings,other
+00:80:77,Brother,printer
+00:00:48,Seiko Epson,printer
+00:00:85,Canon,printer
+00:17:C8,Kyocera,printer
