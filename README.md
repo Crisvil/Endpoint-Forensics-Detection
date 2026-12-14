@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Crisvil/EFD---Endpoint-Forensics-Detection/releases/tag/v3.6.0"><b>Download v3.6.0</b></a> ·
+  <a href="https://github.com/Crisvil/Endpoint-Forensics-Detection/releases/tag/v3.6.0"><b>Download v3.6.0</b></a> ·
   <a href="docs/EFD_Installation_Guide.md">Installation guide</a> ·
   <a href="docs/EFD_User_and_Admin_Guide.pdf">User and Admin Guide (PDF)</a> ·
   <a href="docs/EFD_Overview_Deck.pptx">Overview slides</a> ·
@@ -38,7 +38,7 @@ endpoint, with SIEM search, correlation alerts, assessment reports and remote re
 | **EFD Admin Console** (web, HTTPS port 8443) | `EFD_Server_Setup.exe` | one Windows server or PC |
 | **Admin Console, Agent and EFD scanner for Linux** | `EFD_Server_linux.tar.gz` | Ubuntu 22.04+, Debian 12, CSI Linux, Fedora 39+ (x86-64, systemd) |
 
-All three are attached to the [v3.6.0 Release](https://github.com/Crisvil/EFD---Endpoint-Forensics-Detection/releases/tag/v3.6.0)
+All three are attached to the [v3.6.0 Release](https://github.com/Crisvil/Endpoint-Forensics-Detection/releases/tag/v3.6.0)
 together with `SHA256SUMS.txt`. Each `.exe` is also offered as a `.zip` for browsers that block `.exe` downloads.
 
 ---
