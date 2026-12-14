@@ -255,3 +255,6 @@ Produces `EFD_Setup.exe`, `EFD_Server_Setup.exe` and `EFD_Server_linux.tar.gz`. 
 ## License
 
 EFD is released under the [MIT License](LICENSE).
+## Credits
+
+Built by Crismar Baste (C0ph3r) with Claude (Anthropic) as AI pair programmer.
