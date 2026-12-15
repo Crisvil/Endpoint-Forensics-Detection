@@ -25,7 +25,7 @@
     <Compile Include="..\shared\VpnVendors.cs" Link="shared\VpnVendors.cs" />
     <Compile Include="..\shared\OsName.cs" Link="shared\OsName.cs" />
     <Compile Include="..\shared\DriveRemoval.cs" Link="shared\DriveRemoval.cs" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
 
 </Project>
