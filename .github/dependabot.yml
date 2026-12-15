@@ -1,0 +1,36 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: nuget
+    directory: /server
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: nuget
+    directory: /agent
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: nuget
+    directory: /dashboard
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: nuget
+    directory: /tray
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: nuget
+    directory: /tests/EFD.Tests
+    schedule:
+      interval: weekly

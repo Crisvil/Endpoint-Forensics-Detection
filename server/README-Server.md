@@ -51,6 +51,11 @@ domain and private networks, and opens `https://localhost:8443`.
 
 Back up the data folder to keep history. Uninstalling keeps it.
 
+Admins can download a consistent SQLite backup from `POST /api/maintenance/backup`. Restore it only while
+the service is stopped, replacing `efd.db` and preserving a copy of the previous database.
+Schema changes are applied in numbered, transactional migrations recorded in `schema_migrations`; an interrupted
+migration rolls back and is retried at the next service start.
+
 ## Scan types
 
 | Scan | Windows agent runs | Linux agent runs |

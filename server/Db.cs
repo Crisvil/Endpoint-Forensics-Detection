@@ -12,41 +12,7 @@ public class Db
         _cs = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, Cache = SqliteCacheMode.Shared }.ToString();
         Exec("PRAGMA journal_mode=WAL;");
         Exec(Schema);
-        // 1.2.0 migrations
-        try { Exec("ALTER TABLE agents ADD COLUMN sig_version TEXT"); } catch (SqliteException) { }
-        // inventory reported by the agent (JSON) and when it arrived
-        try { Exec("ALTER TABLE agents ADD COLUMN inventory TEXT"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE agents ADD COLUMN inventory_at TEXT"); } catch (SqliteException) { }
-        // round 3: user roles, remote response actions with parameters and results, endpoint policy and isolation state
-        try { Exec("ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'Admin'"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE admins ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE jobs ADD COLUMN params TEXT"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE jobs ADD COLUMN result TEXT"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE agents ADD COLUMN isolated INTEGER NOT NULL DEFAULT 0"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE agents ADD COLUMN policy_state TEXT"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE agents ADD COLUMN webguard TEXT"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE agents ADD COLUMN protection_sha TEXT"); } catch (SqliteException) { }
-        // round 11 (console 1.3.0): OWASP Top 10:2025 id per finding, SIEM alert queue, saved searches and one event view.
-        try { Exec("ALTER TABLE findings ADD COLUMN owasp TEXT"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE findings ADD COLUMN confidence INTEGER"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE findings ADD COLUMN signals TEXT"); } catch (SqliteException) { }
-        // round 13: assessment risk score and check name per finding, and assessment details (score file, coverage) per report.
-        try { Exec("ALTER TABLE findings ADD COLUMN risk INTEGER"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE findings ADD COLUMN check_name TEXT"); } catch (SqliteException) { }
-        try { Exec("ALTER TABLE reports ADD COLUMN extra TEXT"); } catch (SqliteException) { }
-        Exec(@"CREATE TABLE IF NOT EXISTS web_events (id INTEGER PRIMARY KEY, agent_id TEXT NOT NULL, time TEXT, kind TEXT, severity TEXT, target TEXT, verdict TEXT, process TEXT, detail TEXT, received TEXT NOT NULL);
-               CREATE INDEX IF NOT EXISTS ix_web_events_agent ON web_events(agent_id, time);
-               CREATE TABLE IF NOT EXISTS siem_alerts (id INTEGER PRIMARY KEY, rule_id TEXT NOT NULL, rule_name TEXT, severity TEXT, group_key TEXT, agent_id TEXT, hostname TEXT,
-                   title TEXT, detail TEXT, owasp TEXT, technique TEXT, first_seen TEXT, last_seen TEXT, hits INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'New',
-                   assignee TEXT, notes TEXT, created TEXT NOT NULL, updated TEXT);
-               CREATE INDEX IF NOT EXISTS ix_siem_alerts_open ON siem_alerts(rule_id, group_key, status);
-               CREATE INDEX IF NOT EXISTS ix_siem_alerts_time ON siem_alerts(last_seen);
-               CREATE TABLE IF NOT EXISTS siem_saved (id INTEGER PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL, created_by TEXT, created TEXT NOT NULL);
-               CREATE INDEX IF NOT EXISTS ix_web_events_time ON web_events(time);
-               CREATE INDEX IF NOT EXISTS ix_reports_received ON reports(received);
-               CREATE INDEX IF NOT EXISTS ix_audit_time ON audit(time);
-               CREATE INDEX IF NOT EXISTS ix_jobs_created ON jobs(created);
-               CREATE TABLE IF NOT EXISTS invites (id INTEGER PRIMARY KEY, code_hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL, note TEXT, created_by TEXT, created TEXT NOT NULL, expires TEXT NOT NULL, used_by TEXT, used TEXT);");
+        Migrate();
         // One searchable stream for the SIEM view: scan findings, live web & app protection events, admin audit and scan jobs.
         Exec("DROP VIEW IF EXISTS siem_events");
         Exec(@"CREATE VIEW siem_events AS
@@ -63,6 +29,81 @@ public class Db
             SELECT 'job', j.id, j.created, j.agent_id, a.hostname, CASE WHEN j.status = 'failed' THEN 'Low' ELSE 'Info' END, j.kind, j.status,
                    'Job ' || j.kind || ' ' || j.status, COALESCE(j.message,''), COALESCE(j.created_by,''), NULL
               FROM jobs j LEFT JOIN agents a ON a.id = j.agent_id");
+    }
+
+    void Migrate()
+    {
+        Exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied TEXT NOT NULL)");
+        var migrations = new (int Version, Action<SqliteConnection, SqliteTransaction> Apply)[]
+        {
+            (1, (_, _) => { }),
+            (2, (conn, tx) =>
+            {
+                AddColumn(conn, tx, "agents", "sig_version", "TEXT");
+                AddColumn(conn, tx, "agents", "inventory", "TEXT");
+                AddColumn(conn, tx, "agents", "inventory_at", "TEXT");
+                AddColumn(conn, tx, "admins", "role", "TEXT NOT NULL DEFAULT 'Admin'");
+                AddColumn(conn, tx, "admins", "disabled", "INTEGER NOT NULL DEFAULT 0");
+                AddColumn(conn, tx, "jobs", "params", "TEXT");
+                AddColumn(conn, tx, "jobs", "result", "TEXT");
+                AddColumn(conn, tx, "agents", "isolated", "INTEGER NOT NULL DEFAULT 0");
+                AddColumn(conn, tx, "agents", "policy_state", "TEXT");
+                AddColumn(conn, tx, "agents", "webguard", "TEXT");
+                AddColumn(conn, tx, "agents", "protection_sha", "TEXT");
+                AddColumn(conn, tx, "findings", "owasp", "TEXT");
+                AddColumn(conn, tx, "findings", "confidence", "INTEGER");
+                AddColumn(conn, tx, "findings", "signals", "TEXT");
+                AddColumn(conn, tx, "findings", "risk", "INTEGER");
+                AddColumn(conn, tx, "findings", "check_name", "TEXT");
+                AddColumn(conn, tx, "reports", "extra", "TEXT");
+            }),
+            (3, (conn, tx) => Exec(@"
+                CREATE TABLE IF NOT EXISTS web_events (id INTEGER PRIMARY KEY, agent_id TEXT NOT NULL, time TEXT, kind TEXT, severity TEXT, target TEXT, verdict TEXT, process TEXT, detail TEXT, received TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS ix_web_events_agent ON web_events(agent_id, time);
+                CREATE INDEX IF NOT EXISTS ix_web_events_time ON web_events(time);
+                CREATE TABLE IF NOT EXISTS siem_alerts (id INTEGER PRIMARY KEY, rule_id TEXT NOT NULL, rule_name TEXT, severity TEXT, group_key TEXT, agent_id TEXT, hostname TEXT,
+                    title TEXT, detail TEXT, owasp TEXT, technique TEXT, first_seen TEXT, last_seen TEXT, hits INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'New',
+                    assignee TEXT, notes TEXT, created TEXT NOT NULL, updated TEXT);
+                CREATE INDEX IF NOT EXISTS ix_siem_alerts_open ON siem_alerts(rule_id, group_key, status);
+                CREATE INDEX IF NOT EXISTS ix_siem_alerts_time ON siem_alerts(last_seen);
+                CREATE TABLE IF NOT EXISTS siem_saved (id INTEGER PRIMARY KEY, name TEXT NOT NULL, query TEXT NOT NULL, created_by TEXT, created TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS ix_reports_received ON reports(received);
+                CREATE INDEX IF NOT EXISTS ix_audit_time ON audit(time);
+                CREATE INDEX IF NOT EXISTS ix_jobs_created ON jobs(created);
+                CREATE TABLE IF NOT EXISTS invites (id INTEGER PRIMARY KEY, code_hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL, note TEXT, created_by TEXT, created TEXT NOT NULL, expires TEXT NOT NULL, used_by TEXT, used TEXT);", null, conn, tx))
+        };
+
+        foreach (var migration in migrations)
+        {
+            if (Scalar("SELECT 1 FROM schema_migrations WHERE version=$v", new { v = migration.Version }) != null)
+                continue;
+            using var conn = Open();
+            using var tx = conn.BeginTransaction();
+            migration.Apply(conn, tx);
+            Exec("INSERT INTO schema_migrations(version,applied) VALUES($v,$n)",
+                new { v = migration.Version, n = Now() }, conn, tx);
+            tx.Commit();
+        }
+    }
+
+    void AddColumn(SqliteConnection conn, SqliteTransaction tx, string table, string column, string definition)
+    {
+        bool exists;
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = $"PRAGMA table_info({table})";
+            using var reader = cmd.ExecuteReader();
+            exists = false;
+            while (reader.Read())
+                if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                {
+                    exists = true;
+                    break;
+                }
+        }
+        if (exists) return;
+        Exec($"ALTER TABLE {table} ADD COLUMN {column} {definition}", conn: conn, tx: tx);
     }
 
     const string Schema = @"
@@ -153,4 +194,13 @@ CREATE TABLE IF NOT EXISTS packages (kind TEXT PRIMARY KEY, version TEXT NOT NUL
 
     public string Setting(string key, string fallback = null) => Scalar("SELECT value FROM settings WHERE key=$k", new { k = key })?.ToString() ?? fallback;
     public void SetSetting(string key, string value) => Exec("INSERT INTO settings(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=excluded.value", new { k = key, v = value });
+
+    public void BackupTo(string path)
+    {
+        using var source = Open();
+        using var destination = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate }.ToString());
+        destination.Open();
+        source.BackupDatabase(destination);
+    }
 }

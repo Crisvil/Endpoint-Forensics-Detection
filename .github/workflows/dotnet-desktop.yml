@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
 jobs:
   powershell-lint:
     name: PowerShell syntax & PSScriptAnalyzer
@@ -120,6 +124,10 @@ jobs:
 
       - name: Build
         run: dotnet build IRTriageLauncher.csproj -c ${{ matrix.configuration }}
+
+      - name: Run unit tests
+        if: matrix.configuration == 'Release'
+        run: dotnet test tests/EFD.Tests/EFD.Tests.csproj -c Release
 
       - name: Build EFD Dashboard
         run: dotnet build dashboard/EFDDashboard.csproj -c ${{ matrix.configuration }}
