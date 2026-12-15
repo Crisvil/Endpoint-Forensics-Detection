@@ -19,6 +19,14 @@ install -d -m 0750 -o efd -g efd /var/lib/efd-server
 rm -rf /opt/efd-server && mkdir -p /opt/efd-server
 cp -r "$HERE/server/." /opt/efd-server/
 chmod +x /opt/efd-server/EFD.Server
+# Linux agent files for the personal install packages (Endpoint installer page > Personal install package).
+if [[ -f "$HERE/agent/EFD_Agent" && -d "$HERE/efd-linux" ]]; then
+    L=/opt/efd-server/installer/linux
+    mkdir -p "$L/agent"
+    cp "$HERE/agent/EFD_Agent" "$L/agent/" && chmod 0755 "$L/agent/EFD_Agent"
+    cp "$HERE/install-agent.sh" "$HERE/efd-agent.service" "$L/"
+    cp -r "$HERE/efd-linux" "$L/"
+fi
 sed "s/EFD_PORT=8443/EFD_PORT=$PORT/" "$HERE/efd-server.service" > /etc/systemd/system/efd-server.service
 systemctl daemon-reload
 systemctl enable --now efd-server

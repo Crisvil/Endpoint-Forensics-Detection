@@ -20,7 +20,7 @@ public static class Runner
         return Path.GetFullPath(Path.Combine(b, "..", "scripts"));
     }
 
-    static bool UseLinuxEngine(string scripts) =>
+    internal static bool UseLinuxEngine(string scripts) =>
         !OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("EFD_ENGINE") != "powershell" &&
         File.Exists(Path.Combine(scripts, "linux", "efd.sh"));
 
@@ -43,6 +43,17 @@ public static class Runner
         if (UseLinuxEngine(scripts))
         {
             string sh = Path.Combine(scripts, "linux", "efd.sh");
+            // Threat Hunt and Vulnerability Assessment on Linux (round 16): same output files as the Windows scripts.
+            string mods = Path.Combine(scripts, "linux", "efd_modules.sh");
+            if ((kind == "threats" || kind == "assess") && File.Exists(mods))
+            {
+                Directory.CreateDirectory(folder);
+                var margs = new List<string> { mods, kind, "-o", outRoot, "--output-path", folder };
+                if (kind == "threats") margs.AddRange(new[] { "--sample", "60" });
+                int mcode = await Exec("bash", margs, log, deadline.Token);
+                if (!LooksComplete(folder)) throw new Exception($"efd_modules.sh {kind} stopped (exit code {mcode}) without writing results to {folder}.");
+                return folder;
+            }
             var a = kind switch
             {
                 "darkweb" => new[] { "--darkweb-only" },
@@ -109,7 +120,7 @@ public static class Runner
         return Exec(exe, all, log, ct, script == null ? null : Path.GetDirectoryName(script), env);
     }
 
-    static async Task<int> Exec(string exe, IEnumerable<string> args, Action<string> log, CancellationToken ct, string workDir = null, Dictionary<string, string> env = null)
+    internal static async Task<int> Exec(string exe, IEnumerable<string> args, Action<string> log, CancellationToken ct, string workDir = null, Dictionary<string, string> env = null)
     {
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
         if (!string.IsNullOrEmpty(workDir) && Directory.Exists(workDir)) psi.WorkingDirectory = workDir;

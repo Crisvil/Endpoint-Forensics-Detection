@@ -366,6 +366,9 @@ object AgentView(Dictionary<string, object> a)
     bool online = last != null && (DateTime.UtcNow - DateTime.Parse(last).ToUniversalTime()).TotalSeconds < OnlineSeconds;
     a["online"] = online;
     a.Remove("key_hash");
+    // Laptop / desktop / server / virtual machine, as the agent detected it (SMBIOS chassis type, battery fallback).
+    var dt = a.GetValueOrDefault("inventory") is string inv ? System.Text.RegularExpressions.Regex.Match(inv, "\"deviceType\"\\s*:\\s*\"([^\"]{0,160})\"") : null;
+    a["device_type"] = dt != null && dt.Success ? System.Text.RegularExpressions.Regex.Unescape(dt.Groups[1].Value) : null;
     a.Remove("inventory");   // large; served by /api/agents/{id} and /api/agents/{id}/inventory
     return a;
 }
@@ -1146,6 +1149,85 @@ app.MapGet("/api/installer/download", (HttpContext c) =>
     return Results.File(InstallerPath, "application/vnd.microsoft.portable-executable", "EFD_Setup.exe", enableRangeProcessing: true);
 });
 
+// ---------------------------------------------------------------- personal install packages (round 16)
+// An Admin confirms with their own password and gets one package per user: Windows (zip with EFD_Setup.exe and a
+// one-click installer) or Linux (tar.gz with the agent, EFD for Linux and install.sh). Each package holds a new
+// one-use enrollment code labelled with the user, so the laptop or desktop enrolls by itself and shows that name.
+string AgentPkgDir = Path.Combine(PkgDir, "personal");
+
+app.MapGet("/api/installer/package", () => Results.Json(new
+{
+    windows = File.Exists(InstallerPath),
+    linux = AgentPackage.LinuxSource(AppContext.BaseDirectory) != null,
+    fingerprint, port, hostname = Environment.MachineName, addresses = LanAddresses(),
+}));
+
+app.MapPost("/api/installer/package", (HttpContext c, JsonObject body) =>
+{
+    if (!IsAdmin(c)) return Bad("Only an Admin can build install packages.", 403);
+    string ip = ClientIp(c);
+    if (Throttled(ip)) return Bad("Too many attempts. Wait a few minutes.", 429);
+    if (!MyPasswordOk(c, body)) { Fail(ip); Audit(Admin(c), "package-denied", Str(body["user"], 64), "Wrong admin password", c); return Bad("Your password is wrong.", 403); }
+    string user = Str(body["user"], 64).Trim();
+    if (user.Length < 2) return Bad("Enter the name of the user who gets this package (2 characters or more).");
+    string os = (body["os"]?.ToString() ?? "").ToLowerInvariant();
+    if (os is not ("windows" or "linux")) return Bad("Choose Windows or Linux.");
+    string url = Str(body["serverUrl"], 200).Trim().TrimEnd('/');
+    if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != "https" || url.IndexOfAny(new[] { '"', '\'', '`', '$', '%', ' ' }) >= 0)
+        return Bad("Server URL must look like https://console-name:" + port + ".");
+    int hours = Math.Clamp((int?)body["hours"] ?? 72, 1, 24 * 30);
+    string linuxSrc = AgentPackage.LinuxSource(AppContext.BaseDirectory);
+    if (os == "windows" && !File.Exists(InstallerPath)) return Bad("This console package does not include EFD_Setup.exe.", 404);
+    if (os == "linux" && linuxSrc == null) return Bad("This console package does not include the Linux agent (installer/linux).", 404);
+
+    // Old packages are removed after an hour: each one holds a working enrollment code.
+    Directory.CreateDirectory(AgentPkgDir);
+    foreach (var f in Directory.GetFiles(AgentPkgDir)) try { if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddHours(-1)) File.Delete(f); } catch { }
+
+    string code = Security.NewEnrollCode();
+    var expires = DateTime.UtcNow.AddHours(hours);
+    string label = "Package for " + user;
+    db.Exec("INSERT INTO enroll_tokens(token_hash,label,created_by,created,expires,uses_left) VALUES($h,$l,$by,$n,$e,1)",
+        new { h = Security.Sha256(code), l = label, by = Admin(c), n = Db.Now(), e = expires.ToString("o") });
+    var info = new AgentPackage.Info(user, url, code, fingerprint, expires, Admin(c), Environment.MachineName);
+    string slug = AgentPackage.Slug(user);
+    string name = os == "windows" ? $"EFD_{slug}_Windows.zip" : $"EFD_{slug}_Linux.tar.gz";
+    string id = Security.NewToken(16);
+    string path = Path.Combine(AgentPkgDir, id + (os == "windows" ? ".zip" : ".tar.gz"));
+    try
+    {
+        if (os == "windows")
+        {
+            var view = InstallerView();
+            string sha = (string)view.GetType().GetProperty("sha256")!.GetValue(view)!;
+            AgentPackage.BuildWindows(InstallerPath, sha, info, path);
+        }
+        else AgentPackage.BuildLinux(linuxSrc, info, path);
+    }
+    catch (Exception e)
+    {
+        try { File.Delete(path); } catch { }
+        db.Exec("DELETE FROM enroll_tokens WHERE token_hash=$h", new { h = Security.Sha256(code) });
+        return Bad("Could not build the package: " + e.Message, 500);
+    }
+    string pkgSha;
+    using (var fs = File.OpenRead(path)) pkgSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fs)).ToLowerInvariant();
+    Audit(Admin(c), "package-built", user, $"{os}, {name}, code valid {hours}h, sha256 {pkgSha}", c);
+    return Results.Json(new { id, name, os, user, size = new FileInfo(path).Length, sha256 = pkgSha, expires = expires.ToString("o"), download = $"/api/installer/package/{id}?name={Uri.EscapeDataString(name)}" });
+});
+
+app.MapGet("/api/installer/package/{id}", (HttpContext c, string id, string name) =>
+{
+    if (!IsAdmin(c)) return Bad("Only an Admin can download install packages.", 403);
+    if (!System.Text.RegularExpressions.Regex.IsMatch(id ?? "", "^[A-Za-z0-9_-]{8,64}$")) return Bad("Unknown package.", 404);
+    var f = Directory.Exists(AgentPkgDir) ? Directory.GetFiles(AgentPkgDir, id + ".*").FirstOrDefault() : null;
+    if (f == null) return Bad("This package has expired. Build a new one.", 404);
+    bool zip = f.EndsWith(".zip");
+    string safe = System.Text.RegularExpressions.Regex.IsMatch(name ?? "", @"^[A-Za-z0-9._-]{1,90}$") ? name : (zip ? "EFD_Windows.zip" : "EFD_Linux.tar.gz");
+    Audit(Admin(c), "package-downloaded", safe, "", c);
+    return Results.File(f, zip ? "application/zip" : "application/gzip", safe);
+});
+
 app.MapDelete("/api/packages/{kind}", (HttpContext c, string kind) =>
 {
     if (!PkgKinds.Contains(kind)) return Bad("Unknown package type.");
@@ -1619,11 +1701,13 @@ app.MapPost("/api/agent/enroll", (HttpContext c, JsonObject body) =>
     using var conn = db.Open();
     using var tx = conn.BeginTransaction();
     var tok = db.Scalar("SELECT id FROM enroll_tokens WHERE token_hash=$h AND expires > $n AND uses_left > 0", new { h = Security.Sha256(code), n = Db.Now() }, conn, tx);
+    // A code from a personal install package names its user: the endpoint gets that name as its label.
+    string pkgUser = tok == null ? null : (db.Scalar("SELECT label FROM enroll_tokens WHERE id=$id", new { id = tok }, conn, tx) as string) is string tl && tl.StartsWith("Package for ") ? tl["Package for ".Length..] : null;
     if (tok == null) { tx.Rollback(); Fail(ip); Audit("agent", "enroll-failed", Str(body["hostname"], 64), "Invalid or expired code", c); return Bad("Invalid or expired enrollment code.", 403); }
     db.Exec("UPDATE enroll_tokens SET uses_left = uses_left - 1 WHERE id=$id", new { id = tok }, conn, tx);
     string agentId = Guid.NewGuid().ToString("N"), key = Security.NewToken(32);
-    db.Exec(@"INSERT INTO agents(id,hostname,key_hash,os,ip,username,efd_version,enrolled,last_seen) VALUES($id,$h,$k,$os,$ip,$u,$v,$n,$n)",
-        new { id = agentId, h = Str(body["hostname"], 64), k = Security.Sha256(key), os = Str(body["os"], 120), ip = ip, u = Str(body["user"], 80), v = Str(body["version"], 32), n = Db.Now() }, conn, tx);
+    db.Exec(@"INSERT INTO agents(id,hostname,key_hash,label,os,ip,username,efd_version,enrolled,last_seen) VALUES($id,$h,$k,$l,$os,$ip,$u,$v,$n,$n)",
+        new { id = agentId, h = Str(body["hostname"], 64), k = Security.Sha256(key), l = pkgUser, os = Str(body["os"], 120), ip = ip, u = Str(body["user"], 80), v = Str(body["version"], 32), n = Db.Now() }, conn, tx);
     tx.Commit();
     Audit("agent", "endpoint-enrolled", Str(body["hostname"], 64), "from " + ip, c);
     return Results.Json(new { agentId, agentKey = key, heartbeatSeconds = 60 });

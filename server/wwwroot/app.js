@@ -650,7 +650,7 @@ async function endpoints() {
     await threatGraphCard(),
     h("h2", {}, "All endpoints (" + list.length + ")"),
     table([
-      ["Status", online], ["Endpoint", name], ["Verdict", (a) => verdict(a.last_verdict)], ["User", (a) => a.username],
+      ["Status", online], ["Endpoint", name], ["Device", deviceKind], ["Verdict", (a) => verdict(a.last_verdict)], ["User", (a) => a.username],
       ["OS", (a) => a.os], ["IP addresses", (a) => ipChips(a.ip)], ["Defender", (a) => a.defender], ["Agent", (a) => a.efd_version],
       ["Signatures", (a) => a.sig_version || h("span", { class: "muted" }, "none")], ["Last seen", (a) => when(a.last_seen)],
       ["", (a) => h("div", { class: "row nowrap" },
@@ -658,6 +658,21 @@ async function endpoints() {
         h("button", { class: "small-btn danger", title: "Remove or delete this endpoint", onclick: (e) => { e.stopPropagation(); removeEndpoint(a); } }, "Delete"))]],
       list, (a) => go("endpoint", a.id)),
     removedBox);
+}
+
+// Laptop / Desktop / Server / Virtual machine from the agent's detection, with a small line icon.
+function deviceKind(a) {
+  const t = (a.device_type || "").toLowerCase();
+  const kind = t.startsWith("laptop/") ? "" : t.startsWith("laptop") ? "Laptop" : t.startsWith("desktop") ? "Desktop" : t.startsWith("server") ? "Server" : t.startsWith("virtual") ? "Virtual machine" : "";
+  if (!kind) return h("span", { class: "muted", title: a.device_type || "Reported with the next inventory (within 6 hours of the agent update)" }, a.device_type ? "Laptop or desktop" : "-");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "16"); svg.setAttribute("height", "16"); svg.setAttribute("class", "dev-ico");
+  const p = document.createElementNS(ns, "path");
+  p.setAttribute("d", kind === "Laptop" ? "M5,6 H19 V15 H5 Z M3,18 H21" : kind === "Desktop" ? "M3,4 H21 V15 H3 Z M9,20 H15 M12,15 V20" : kind === "Server" ? "M5,3 H19 V9 H5 Z M5,11 H19 V17 H5 Z M8,6 H9 M8,14 H9 M9,20 H15" : "M4,5 H20 V16 H4 Z M8,9 L11,12 L8,15 M13,15 H16");
+  p.setAttribute("fill", "none"); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", "1.6"); p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
+  svg.append(p);
+  return h("span", { class: "dev-kind", title: a.device_type }, svg, " " + kind);
 }
 
 // Endpoint page: facts laid out horizontally across the page, IP addresses as chips, then reports, scans and actions.
@@ -1141,7 +1156,55 @@ async function installer() {
           local && d.addresses && d.addresses.length ? h("div", { class: "muted small" }, "Or by IP: " + d.addresses.map((a) => "https://" + a + ":" + d.port).join("  or  ")) : null),
         h("div", {}, "Fingerprint"), h("div", {}, h("code", {}, d.fingerprint))),
       h("p", {}, "Silent install with the agent (admin prompt, replace <code> with an enrollment code):"),
-      h("div", { class: "codebox" }, 'EFD_Setup.exe /S /AGENT /SERVER="' + url + '" /CODE="<code>" /FP="' + d.fingerprint + '"')));
+      h("div", { class: "codebox" }, 'EFD_Setup.exe /S /AGENT /SERVER="' + url + '" /CODE="<code>" /FP="' + d.fingerprint + '"')),
+    await personalPackageCard(url));
+}
+
+// Personal install package (round 16): one package per user, Windows or Linux, with its own one-use enrollment code.
+// The Admin confirms with their own password; the endpoint enrolls by itself, named after the user, and reports
+// whether it is a laptop or a desktop.
+async function personalPackageCard(url) {
+  if (isViewer()) return null;
+  let caps = { windows: false, linux: false };
+  try { caps = await api("GET", "/api/installer/package"); } catch { /* shown as unavailable */ }
+  const user = h("input", { type: "text", placeholder: "e.g. Maria Santos or msantos", maxlength: 64 });
+  const os = h("select", {},
+    h("option", { value: "windows", disabled: !caps.windows }, "Windows 10/11 (zip: EFD_Setup.exe + one-click installer)"),
+    h("option", { value: "linux", disabled: !caps.linux }, "Linux (tar.gz: agent + EFD for Linux + install.sh)"));
+  if (!caps.windows && caps.linux) os.value = "linux";
+  const srv = h("input", { type: "text", value: url, maxlength: 200 });
+  const hours = h("select", {}, ...[[24, "1 day"], [72, "3 days"], [168, "7 days"], [720, "30 days"]].map(([v, t]) => h("option", { value: v, selected: v === 72 }, t)));
+  const pw = h("input", { type: "password", autocomplete: "current-password" });
+  const msg = h("p", { class: "error" });
+  const out = h("div", {});
+  const build = h("button", { class: "primary" }, "Build package");
+  build.onclick = async () => {
+    msg.textContent = ""; out.replaceChildren();
+    build.disabled = true; build.textContent = "Building...";
+    try {
+      const r = await api("POST", "/api/installer/package", { user: user.value, os: os.value, serverUrl: srv.value, hours: Number(hours.value), myPassword: pw.value });
+      pw.value = "";
+      out.replaceChildren(h("div", { class: "card inner" },
+        h("p", {}, h("b", {}, r.name), " for ", h("b", {}, r.user), " (" + (r.size / 1048576).toFixed(1) + " MB)"),
+        h("div", { class: "kv" },
+          h("div", {}, "SHA-256"), h("div", {}, h("code", {}, r.sha256)),
+          h("div", {}, "Enrollment code"), h("div", {}, "inside the package, works once, expires " + new Date(r.expires).toLocaleString())),
+        h("div", { class: "row" }, h("a", { class: "button primary", href: r.download, download: r.name }, "Download " + r.name)),
+        h("p", { class: "muted small" }, r.os === "windows"
+          ? "The user unzips it and double-clicks \"Install EFD.cmd\". The download link works for one hour."
+          : "The user runs: tar -xzf " + r.name + " && cd " + r.name.replace(/\.tar\.gz$/, "") + " && sudo ./install.sh. The download link works for one hour.")));
+      toast("Package built for " + r.user);
+    } catch (e) { msg.textContent = e.message; }
+    build.disabled = false; build.textContent = "Build package";
+  };
+  return h("div", { class: "card" },
+    h("h2", {}, "Personal install package (Windows or Linux)"),
+    h("p", { class: "muted" }, "Build an install package for one user. It contains everything for their laptop or desktop plus a new one-use enrollment code, so the computer joins this console by itself, named after the user. The agent detects whether it is a laptop or a desktop. Your admin password is required and every package is written to the audit log."),
+    h("label", {}, "User", user), h("label", {}, "Operating system", os), h("label", {}, "Server URL the endpoint uses", srv),
+    h("label", {}, "Code valid for", hours), h("label", {}, "Your password, to confirm", pw), msg,
+    h("div", { class: "row" }, build),
+    (!caps.windows || !caps.linux) ? h("p", { class: "muted small" }, (!caps.windows ? "Windows packages need EFD_Setup.exe in the installer folder. " : "") + (!caps.linux ? "Linux packages need the Linux agent in installer/linux (included in the release packages)." : "")) : null,
+    out);
 }
 
 // ------------------------------------------------------------ updates

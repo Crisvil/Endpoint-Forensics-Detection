@@ -39,12 +39,25 @@ Options:
       --no-archive         Do not create the .tar.gz
   -h, --help               Show this help
 
+Feature modules (same reports as the Windows Dashboard pages):
+  efd timeline    [--days N]     Forensic Timeline (logons, sudo, accounts, packages, cron/systemd, new executables)
+  efd assess                     Vulnerability Assessment, score 0-100 (updates, firewall, SSH, kernel, accounts, services)
+  efd threats     [--sample N]   Threat Hunt (C2 beaconing, reverse shells, miners, ransomware, rootkits, AI keys)
+  efd updates                    App Updates (pending package / flatpak updates, security first)
+  efd netdiscover [--iface IF]   Network Capture: devices on your subnet (ping + ARP, max /24)
+
 Examples:
   sudo ./efd.sh
   sudo ./efd.sh -i ../iocs/darkweb_iocs.sample.csv -f -s full -u
   sudo ./efd.sh --scan-only -H bad_hashes.txt -p /mnt/evidence
 EOF
 }
+
+# ------------------------------------------------------------------ feature modules (round 16)
+# efd timeline | assess | threats | updates | netdiscover  -> linux/efd_modules.sh (same reports as Windows)
+case "${1:-}" in
+    timeline|assess|threats|updates|netdiscover) exec bash "$SCRIPT_DIR/efd_modules.sh" "$@" ;;
+esac
 
 # ------------------------------------------------------------------ options
 OUT_ROOT="$SCRIPT_DIR/IR_Collection"

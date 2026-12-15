@@ -96,8 +96,42 @@ public static class Response
         ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "EFD")
         : "/var/lib/efd";
 
+    // Forensic Timeline on Linux (round 16): linux/efd_modules.sh timeline writes the same Timeline.csv columns.
+    static async Task<(bool ok, string message, JsonNode result)> LinuxTimeline(JsonObject p, AgentConfig cfg, Action<string> log, CancellationToken ct)
+    {
+        string scripts = Runner.ScriptsDir(), mods = Path.Combine(scripts, "linux", "efd_modules.sh");
+        if (!File.Exists(mods)) return (false, "EFD for Linux is missing efd_modules.sh: update EFD for Linux (install.sh).", null);
+        string days = p?["days"]?.ToString() ?? "";
+        if (!System.Text.RegularExpressions.Regex.IsMatch(days, "^[0-9]{1,3}$")) days = "30";
+        string root = Path.Combine(cfg.RemoteOutputRoot, "Timeline");
+        string folder = Path.Combine(root, $"Timeline_{HostInfo.Hostname}_{DateTime.Now:yyyyMMdd_HHmmss}");
+        Directory.CreateDirectory(folder);
+        int code = await Runner.Exec("bash", new[] { mods, "timeline", "-o", root, "--output-path", folder, "--days", days }, log, ct);
+        return TimelineResult(folder, code, "efd_modules.sh timeline");
+    }
+
+    static (bool ok, string message, JsonNode result) TimelineResult(string folder, int code, string tool)
+    {
+        string csv = Path.Combine(folder, "Timeline.csv");
+        if (!File.Exists(csv)) return (false, $"{tool} wrote no Timeline.csv (exit code {code}).", null);
+        var rows = new JsonArray();
+        int total = 0;
+        foreach (var r in Csv.Read(csv))
+        {
+            total++;
+            if (rows.Count >= 5000) continue;
+            var o = new JsonObject();
+            foreach (var kv in r) o[kv.Key] = kv.Value;
+            rows.Add(o);
+        }
+        string summary = File.Exists(Path.Combine(folder, "Timeline_Summary.txt")) ? File.ReadAllText(Path.Combine(folder, "Timeline_Summary.txt")) : "";
+        return (true, $"Timeline: {total} events" + (total > rows.Count ? $" (newest {rows.Count} sent; all in {csv})" : ""),
+            new JsonObject { ["ok"] = true, ["total"] = total, ["folder"] = folder, ["summary"] = summary, ["rows"] = rows });
+    }
+
     public static async Task<(bool ok, string message, JsonNode result)> RunAsync(string kind, JsonObject p, AgentConfig cfg, Action<string> log, CancellationToken ct)
     {
+        if (!OperatingSystem.IsWindows() && kind == "timeline") return await LinuxTimeline(p, cfg, log, ct);
         if (!OperatingSystem.IsWindows()) return (false, "Response actions are available on Windows endpoints only.", null);
         string scripts = Runner.ScriptsDir();
         string respond = Path.Combine(scripts, "EFD_Respond.ps1");

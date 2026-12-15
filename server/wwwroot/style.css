@@ -358,3 +358,7 @@ box-shadow:0 0 0 1px rgba(var(--gc),.4),0 0 22px rgba(var(--gc),.5),0 0 40px rgb
 .loading-bar{height:3px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);background-size:200% 100%;animation:efdload 1s linear infinite;margin:10px 0}
 @keyframes efdload{from{background-position:200% 0}to{background-position:-200% 0}}
 .main.refreshing{cursor:progress}
+
+/* round 16: device type (laptop / desktop) in the endpoint list */
+.dev-kind { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.dev-kind .dev-ico { color: #A78BFA; flex: none; }
