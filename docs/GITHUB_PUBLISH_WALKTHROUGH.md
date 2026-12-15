@@ -1,9 +1,9 @@
 # Publish EFD 3.6.0 / Admin Console 1.3.0 on GitHub (web upload, step by step)
 
 This walkthrough uses only the GitHub website: no git command line, no tokens.
-Repository: **https://github.com/Crisvil/EFD---Endpoint-Forensics-Detection** (renamed from
+Repository: **https://github.com/Crisvil/Endpoint-Forensics-Detection** (renamed from
 `Windows-Endpoint-Incident-Response`; GitHub redirects the old address).
-Build 3.6.0 r13 reads updates from `https://api.github.com/repos/Crisvil/EFD---Endpoint-Forensics-Detection/releases/latest`.
+Build 3.6.0 r13 reads updates from `https://api.github.com/repos/Crisvil/Endpoint-Forensics-Detection/releases/latest`.
 
 You publish two things:
 
@@ -103,8 +103,8 @@ GitHub's browser upload keeps folder structure when you **drag folders** (Chrome
 3. EFD Dashboard > **Settings > Updates** > **Check for updates**.
 4. On a Linux machine:
    ```bash
-   curl -LO https://github.com/Crisvil/EFD---Endpoint-Forensics-Detection/releases/download/v3.6.0/EFD_Server_linux.tar.gz
-   curl -LO https://github.com/Crisvil/EFD---Endpoint-Forensics-Detection/releases/download/v3.6.0/SHA256SUMS.txt
+   curl -LO https://github.com/Crisvil/Endpoint-Forensics-Detection/releases/download/3.6.0/EFD_Server_linux.tar.gz
+   curl -LO https://github.com/Crisvil/Endpoint-Forensics-Detection/releases/download/3.6.0/SHA256SUMS.txt
    sha256sum -c SHA256SUMS.txt --ignore-missing
    ```
 

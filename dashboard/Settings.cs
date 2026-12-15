@@ -14,7 +14,7 @@ public class Settings
     public string ToolsPath { get; set; } = "";
     public string DefaultScanType { get; set; } = "Quick";
     // GitHub "latest release" API or an efd-update.json URL.
-    public string UpdateFeed { get; set; } = "https://api.github.com/repos/Crisvil/EFD---Endpoint-Forensics-Detection/releases/latest";
+    public string UpdateFeed { get; set; } = "https://api.github.com/repos/Crisvil/Endpoint-Forensics-Detection/releases/latest";
 
     // The VirusTotal key is stored per Windows user, encrypted with DPAPI (CurrentUser scope): only this user on
     // this computer can decrypt it. The plain key is never written to disk.
@@ -64,7 +64,16 @@ public class Settings
     {
         try
         {
-            if (File.Exists(FilePath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+            if (File.Exists(FilePath))
+            {
+                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+                // A feed saved for an earlier repository name moves to the current repository (Endpoint-Forensics-Detection).
+                if (s.UpdateFeed != null && System.Text.RegularExpressions.Regex.IsMatch(s.UpdateFeed,
+                        @"github\.com/repos/Crisvil/(EFD---Endpoint-Forensics-Detection|EFD-Endpoint-Forensics-Detection|Windows-Endpoint-Incident-Response)/",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    s.UpdateFeed = new Settings().UpdateFeed;
+                return s;
+            }
         }
         catch { }
         return new Settings();

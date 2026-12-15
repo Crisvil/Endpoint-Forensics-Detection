@@ -58,7 +58,7 @@ Requirements: 64-bit Windows 10/11 or Server 2016+, administrator rights, TCP po
    its own HTTPS certificate. Data: `C:\ProgramData\EFD Server` (kept on uninstall).
 3. Open `https://localhost:8443`. The browser warns about the self-signed certificate: compare the
    fingerprint shown on the sign-in page with the one in the service log, then continue.
-4. Create the first administrator (long password). More users: **Settings > Users** (Admin or Viewer) or invitation codes.
+4. Create the first administrator (long password). More users: **Settings > Users** (Admin or Viewer). Installing EFD_Server_Setup.exe by hand always starts fresh: any earlier console data is moved to `ProgramData\EFD Server_backup_<date>` first. Silent updates (`/S`, used by Updates > Admin Console) keep the data; add `/KEEPDATA` to keep it in a manual install too.
 5. **Add endpoints** > *Create enrollment code*. Copy the code and the fingerprint into the EFD_Setup Agent page
    (or the silent command above). **Endpoint installer** lets admins download `EFD_Setup.exe` directly from the console.
 6. Optional: **Settings > AI analyst** (Ollama/LM Studio on your network, or Claude API with redaction).

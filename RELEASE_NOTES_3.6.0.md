@@ -74,7 +74,7 @@
   - The console treats an early-uploaded `Assessment_*` folder as an assessment.
   - The Score column now says *assessing...*, *last run failed: reason* or *not assessed: click Run*. An AI summary without an assessment is labelled as covering threat findings only.
 - **Linux tarball** now also contains the EFD Linux scanner (`efd-linux/linux/install.sh`) and `INSTALL.md`.
-- **Update feed** points at the renamed repository `Crisvil/EFD---Endpoint-Forensics-Detection`.
+- **Update feed** points at the renamed repository `Crisvil/Endpoint-Forensics-Detection`.
 - **Docs:** `docs/EFD_Installation_Guide.md` covers Windows and Linux. `docs/GITHUB_PUBLISH_WALKTHROUGH.md` explains how to publish by web upload with Releases. The User and Admin Guide has a new chapter.
 
 ## Update 3: hover glow everywhere and console updates without reinstalling (same version 3.6.0 / 1.3.0)
@@ -99,6 +99,16 @@
   the service runs as the unprivileged user efd.
 - This build still needs one normal install (it adds the update feature). After that, updates come from the
   Updates page.
+
+## Update 4: owner fixes for Dashboard and Admin Console (same version 3.6.0 / 1.3.0)
+- **Dashboard icons**: Vulnerability Assessment now has a risk-gauge icon and Quarantine a padlocked vault; they no longer share the shield icon.
+- **Stop run** (Dashboard CONSOLE pane) asks Yes/No, then stops at once: the running script and its child processes, the remaining steps of a multi-script run (Quick check no longer moves on to the next script) and a Microsoft Defender scan the run started (`MpCmdRun -Scan -Cancel`).
+- **Fresh install**: running `EFD_Server_Setup.exe` by hand always starts clean. Earlier console data in `ProgramData\EFD Server` is moved to `EFD Server_backup_<date>` first, so the console opens on "Create the first administrator". Silent installs (`/S`, used by console self-update) keep the data; `/KEEPDATA` keeps it in a manual install, `/FRESH` forces a clean start when silent.
+- **Invitation codes removed**: no "Create an account" link on the sign-in page and no invite card in Settings; Admins add users under Settings > Users. Unused codes in older databases are cleared and `/api/auth/register` is gone.
+- **Sticky page headers**: every console page keeps its title row at the top while you scroll; SIEM search keeps the search box, range and event count; table column headers stay visible.
+- **Zero delay**: console pages open instantly (last view, then refreshed data); the Endpoint installer's SHA-256 is computed at startup instead of on the first click; the Updates page loads its parts in parallel.
+- **Updates**: feed is `https://api.github.com/repos/Crisvil/Endpoint-Forensics-Detection/releases/latest` (consoles and Dashboards that saved an older repository name switch automatically). Installed version, Windows agent, Linux agent and fleet agent versions link to `https://github.com/Crisvil/Endpoint-Forensics-Detection/releases/tag/<version>`. GitHub hides releases of a private repository, so the feed works once the repository is public.
+- **Endpoints full screen**: Esc (or the corner button) returns to the normal view, and live refreshes no longer drop out of full screen.
 
 ## Not changed
 - Nothing is exploited and the assessment never contacts other hosts. Penligent and other third-party AI pentest tools are not included or integrated.
