@@ -1665,6 +1665,30 @@ app.MapPost("/api/agents/{id}/label", (HttpContext c, string id, JsonObject body
 
 app.MapGet("/api/audit", () => Results.Json(db.Query("SELECT * FROM audit ORDER BY id DESC LIMIT 1000")));
 
+// Create a consistent SQLite backup while the service remains online.
+app.MapPost("/api/maintenance/backup", (HttpContext c) =>
+{
+    if (!IsAdmin(c)) return Bad("Admins only.", 403);
+    string file = Path.Combine(dataDir, "efd-backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8] + ".sqlite");
+    try
+    {
+        db.BackupTo(file);
+        Audit(Admin(c), "database-backup", file, "Consistent SQLite backup created", c);
+        c.Response.OnCompleted(() =>
+        {
+            try { File.Delete(file); } catch { }
+            return Task.CompletedTask;
+        });
+        return Results.File(file, "application/vnd.sqlite3", Path.GetFileName(file));
+    }
+    catch (Exception e)
+    {
+        try { File.Delete(file); } catch { }
+        app.Logger.LogError(e, "Database backup failed");
+        return Bad("Could not create the backup.", 500);
+    }
+});
+
 // ---------------------------------------------------------------- agent API
 
 string Str(JsonNode n, int max = 400) { var s = n?.ToString() ?? ""; return s.Length > max ? s[..max] : s; }

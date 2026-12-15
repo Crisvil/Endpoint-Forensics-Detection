@@ -23,6 +23,11 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 The hash must equal the line in `SHA256SUMS.txt`. If it does not, download again and do not run it.
 
+For signed releases, verify the Windows Authenticode signature and timestamp before installation:
+```powershell
+Get-AuthenticodeSignature .\EFD_Setup.exe | Format-List Status,StatusMessage,SignerCertificate,TimeStamperCertificate
+```
+
 ## 2. Windows endpoint: EFD_Setup.exe
 
 Requirements: 64-bit Windows 10/11 or Server 2016+, administrator rights, about 600 MB free disk.

@@ -353,6 +353,7 @@ public sealed class WebGuard
     /// disables VPN services (their original start type is kept so they are restored when the policy is turned off).</summary>
     void EnforceVpnNow()
     {
+        if (!OperatingSystem.IsWindows()) return;
         string stateFile = Path.Combine(Response.StateDir, "webguard", "vpn_services.json");
         JsonObject saved = null;
         try { saved = File.Exists(stateFile) ? JsonNode.Parse(File.ReadAllText(stateFile)) as JsonObject : null; } catch { }
@@ -526,6 +527,8 @@ public sealed class WebGuard
             using (var p = Process.Start(psi)) p?.WaitForExit(10000);
             var q = new System.Diagnostics.Eventing.Reader.EventLogQuery("Microsoft-Windows-DNS-Client/Operational", System.Diagnostics.Eventing.Reader.PathType.LogName, "*[System[(EventID=3006 or EventID=3008)]]");
             dnsWatch = new System.Diagnostics.Eventing.Reader.EventLogWatcher(q);
+            // The Windows platform guard above does not flow into this asynchronous event callback.
+#pragma warning disable CA1416
             dnsWatch.EventRecordWritten += (_, e) =>
             {
                 try
@@ -537,6 +540,7 @@ public sealed class WebGuard
                 catch { }
                 finally { e.EventRecord?.Dispose(); }
             };
+#pragma warning restore CA1416
             dnsWatch.Enabled = true;
             _log.LogInformation("Web & app protection: watching DNS lookups");
         }
