@@ -80,6 +80,7 @@ public partial class MainWindow : Window
         StatusText = F<TextBlock>("StatusText"); Busy = F<ProgressBar>("Busy"); Console = F<TextBox>("Console");
         EmptyState = F<Border>("EmptyState"); EmptyTitle = F<TextBlock>("EmptyTitle"); EmptyText = F<TextBlock>("EmptyText"); EmptyIcon = F<ContentControl>("EmptyIcon");
         InitGlow(root);
+        InitPageCleanup(root);
 
         var logo = new System.Windows.Media.Imaging.BitmapImage();
         logo.BeginInit(); logo.StreamSource = Asset("efd-icon-256.png"); logo.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; logo.EndInit();
@@ -299,8 +300,10 @@ public partial class MainWindow : Window
                 ActionBar.Children.Add(sch);
             }
             LoadPageResults(p);
+            UpdateDeleteAllButton();
             return;
         }
+        UpdateDeleteAllButton();
         // Custom pages work on the latest collection, not on the folder a feature page showed last.
         _currentRun = _collectionRun ?? _currentRun;
         EmptyState.Visibility = Visibility.Collapsed;
@@ -718,7 +721,7 @@ public partial class MainWindow : Window
             try
             {
                 var best = o.anchors.SelectMany(a => Directory.EnumerateFiles(root, a, opts))
-                    .Where(f => !f.Contains(Path.DirectorySeparatorChar + "_Quarantine"))
+                    .Where(f => !f.Contains(Path.DirectorySeparatorChar + "_Quarantine") && PageFolderOk(p.Key, Path.GetDirectoryName(f)))
                     .Select(f => new FileInfo(f)).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
                 if (best != null) return best.DirectoryName;
             }
@@ -760,6 +763,7 @@ public partial class MainWindow : Window
         FileCombo.SelectedItem = pick;
         if (files.Any(f => f.EndsWith("_Indicators.csv")) || File.Exists(Path.Combine(folder, "EFD_Verdict.txt"))) UpdateVerdict(folder);
         StatusText.Text = $"{p.Title}: {new DirectoryInfo(folder).Name}";
+        UpdateDeleteAllButton();
     }
 
     void ShowEmpty(Page p, string title, string text)
@@ -1226,6 +1230,7 @@ public partial class MainWindow : Window
             if (File.Exists(p)) AddDetail(name, File.ReadAllText(p), mono: true);
         }
         AddAction("Open folder", () => OpenRunFolder_Click(null, null));
+        AddPageCleanupActions(0);
     }
 
     int _selTick;
@@ -1376,6 +1381,7 @@ public partial class MainWindow : Window
                 tip: "Move this detection (and its file, when it has one) into the EFD quarantine for remediation. Low/Medium can be repaired later; High/Critical can only be deleted.");
             AddAction("Delete detection", DeleteSelected, danger: true);
         }
+        AddPageCleanupActions(1);
     }
 
     static string FirstNonEmpty(params string[] v) => v.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) ?? "";
@@ -1751,7 +1757,7 @@ public partial class MainWindow : Window
             UpdateDeleteButton(Grid.SelectedItems.Count);
             e.Handled = true;
         }
-        else if (e.Key == Key.Delete && SelectedRows().Count > 0 && (CanDelete() || QuarantineDeletable))
+        else if (e.Key == Key.Delete && SelectedRows().Count > 0 && (CanDelete() || QuarantineDeletable || PageDeletable))
         {
             DeleteSelected();
             e.Handled = true;
@@ -1818,6 +1824,7 @@ public partial class MainWindow : Window
         }
         int apps = rows.Count(r => Val(r, "WingetId").Length > 0 || Val(r, "VendorUrl").Length > 0);
         if (apps > 0) AddAction($"Update {apps} selected apps", async () => await UpdateApps(rows));
+        AddPageCleanupActions(rows.Count);
         AddAction("Export CSV", () => Export_Click(null, null));
         AddAction("Export PDF", () => ExportPdf_Click(null, null));
         AddAction("Clear selection", () => Grid.UnselectAll());
@@ -1829,11 +1836,13 @@ public partial class MainWindow : Window
 
     void UpdateDeleteButton(int n)
     {
-        bool can = n > 0 && (CanDelete() || QuarantineDeletable);
+        bool can = n > 0 && (CanDelete() || QuarantineDeletable || PageDeletable);
         DeleteBtn.IsEnabled = can;
         DeleteBtn.Content = can ? $"Delete ({n})" : "Delete";
         DeleteBtn.ToolTip = QuarantineDeletable
             ? "Delete the selected rows permanently (asks Yes or No first). Ctrl+A selects all, Esc clears."
+            : PageFilesDeletable ? "Delete the selected capture files permanently (asks first). Ctrl+A selects all."
+            : PageRowsDeletable ? "Remove the selected rows from this result list (asks first). Ctrl+A selects all."
             : "Delete the selected detections from the local results (asks first). Ctrl+A selects all.";
         if (_page?.Key == "quarantine") StatusText.Text = n > 0 ? $"{n} row(s) selected (highlighted). Delete removes them permanently, Esc clears." : "";
     }
@@ -1897,6 +1906,7 @@ public partial class MainWindow : Window
     {
         var rows = SelectedRows();
         if (rows.Count > 0 && QuarantineDeletable) { DeleteQuarantineSelection(rows); return; }
+        if (rows.Count > 0 && PageDeletable) { DeletePageSelection(rows); return; }
         if (rows.Count == 0 || !CanDelete()) return;
         var (ok, reason) = ConfirmDelete(rows);
         if (!ok) return;

@@ -106,13 +106,62 @@ public static class Inventory
                 try { using var bios = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"); model = (bios?.GetValue("SystemManufacturer") + " " + bios?.GetValue("SystemProductName")).Trim(); } catch { }
                 if (model.Contains("VMware", StringComparison.OrdinalIgnoreCase) || model.Contains("Virtual", StringComparison.OrdinalIgnoreCase) || model.Contains("KVM") || model.Contains("QEMU"))
                     return "virtual machine" + (model.Length > 0 ? " (" + model + ")" : "");
+                string m = model.Length > 0 ? " (" + model + ")" : "";
+                // SMBIOS enclosure (chassis) type first: it tells laptops, desktops and servers apart even when a
+                // desktop has a UPS battery or a laptop's battery is removed.
+                string kind = ChassisKind(WindowsChassisType());
+                if (kind != null) return kind + m;
                 // BatteryFlag 128 = no system battery.
-                if (GetSystemPowerStatus(out var s)) return (s.BatteryFlag == 128 || s.BatteryFlag == 255 ? "desktop" : "laptop") + (model.Length > 0 ? " (" + model + ")" : "");
-                return "laptop/desktop" + (model.Length > 0 ? " (" + model + ")" : "");
+                if (GetSystemPowerStatus(out var s)) return (s.BatteryFlag == 128 || s.BatteryFlag == 255 ? "desktop" : "laptop") + m;
+                return "laptop/desktop" + m;
             }
-            return Directory.Exists("/sys/class/power_supply") && Directory.GetDirectories("/sys/class/power_supply").Any(d => Path.GetFileName(d).StartsWith("BAT")) ? "laptop" : "desktop/server";
+            string lmodel = "";
+            try { lmodel = (File.ReadAllText("/sys/class/dmi/id/sys_vendor").Trim() + " " + File.ReadAllText("/sys/class/dmi/id/product_name").Trim()).Trim(); } catch { }
+            string lm = lmodel.Length > 0 ? " (" + lmodel + ")" : "";
+            if (lmodel.Contains("VMware", StringComparison.OrdinalIgnoreCase) || lmodel.Contains("VirtualBox", StringComparison.OrdinalIgnoreCase) || lmodel.Contains("KVM") || lmodel.Contains("QEMU") || lmodel.Contains("Virtual Machine"))
+                return "virtual machine" + lm;
+            try { var k = ChassisKind(int.Parse(File.ReadAllText("/sys/class/dmi/id/chassis_type").Trim())); if (k != null) return k + lm; } catch { }
+            return (Directory.Exists("/sys/class/power_supply") && Directory.GetDirectories("/sys/class/power_supply").Any(d => Path.GetFileName(d).StartsWith("BAT")) ? "laptop" : "desktop/server") + lm;
         }
         catch { return "unknown"; }
+    }
+
+    /// <summary>SMBIOS 3.x enclosure types: laptop, desktop or server; null when unknown ("Other", "Unknown").</summary>
+    internal static string ChassisKind(int t) => t switch
+    {
+        8 or 9 or 10 or 11 or 14 or 30 or 31 or 32 => "laptop",          // portable, laptop, notebook, hand held, sub notebook, tablet, convertible, detachable
+        3 or 4 or 5 or 6 or 7 or 13 or 15 or 16 or 24 or 34 or 35 or 36 => "desktop", // desktop, low profile, pizza box, mini/tower, all in one, space-saving, lunch box, sealed-case PC, embedded, mini PC, stick PC
+        17 or 23 or 25 or 28 or 29 => "server",                         // main server chassis, rack mount, multi-system, blade, blade enclosure
+        _ => null,
+    };
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint GetSystemFirmwareTable(uint provider, uint id, byte[] buffer, uint size);
+
+    /// <summary>Chassis type from the raw SMBIOS table (structure type 3, byte 5), or 0.</summary>
+    static int WindowsChassisType()
+    {
+        try
+        {
+            const uint RSMB = 0x52534D42;
+            uint size = GetSystemFirmwareTable(RSMB, 0, null, 0);
+            if (size == 0) return 0;
+            var buf = new byte[size];
+            if (GetSystemFirmwareTable(RSMB, 0, buf, size) != size) return 0;
+            int len = BitConverter.ToInt32(buf, 4), i = 8, end = Math.Min(buf.Length, 8 + len);
+            while (i + 4 < end)
+            {
+                int type = buf[i], flen = buf[i + 1];
+                if (flen < 4) break;
+                if (type == 3 && flen > 5) return buf[i + 5] & 0x7F;
+                if (type == 127) break;
+                int j = i + flen;                       // skip the string set (ends with two zero bytes)
+                while (j + 1 < end && !(buf[j] == 0 && buf[j + 1] == 0)) j++;
+                i = j + 2;
+            }
+        }
+        catch { }
+        return 0;
     }
 
     // ------------------------------------------------------------------ installed applications

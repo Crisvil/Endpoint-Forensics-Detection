@@ -132,6 +132,7 @@
         <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
           <Button x:Name="OpenFolderBtn" Content="Open folder"/>
           <Button x:Name="DeleteBtn" Content="Delete" Style="{StaticResource Danger}" IsEnabled="False" ToolTip="Delete the selected detections from the local results (asks first). Ctrl+A selects all."/>
+          <Button x:Name="DeleteAllBtn" Content="Delete all" Style="{StaticResource Danger}" Visibility="Collapsed" ToolTip="Delete every result of this page so it starts empty again (asks first)"/>
           <Button x:Name="PdfBtn" Content="Export PDF" Style="{StaticResource GlowBtn}" ToolTip="Forensic case report (PDF): asks for the case details first; selected rows become bookmarks"/>
           <Button x:Name="XlsxBtn" Content="Export Excel" Style="{StaticResource GlowBtn}" ToolTip="Excel workbook: detections, recommendations and actions taken (selected rows, or the whole view)"/>
           <Button x:Name="ExportBtn" Content="Export CSV" Style="{StaticResource GlowBtn}" ToolTip="Export the selected rows (or the whole view) to CSV"/>

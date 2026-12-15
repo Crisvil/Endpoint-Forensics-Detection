@@ -56,6 +56,11 @@ cp "$ROOT/assets/efd.ico" "$ROOT/server/README-Server.md" "$SSTAGE/"
 cp "$ROOT/installer/art/welcome.bmp" "$ROOT/installer/art/header.bmp" "$SSTAGE/"
 # The console serves the endpoint installer to signed-in admins (page "Endpoint installer").
 mkdir -p "$SSTAGE/app/installer" && cp "$OUT/EFD_Setup.exe" "$SSTAGE/app/installer/"
+# Linux agent files for the personal install packages (Endpoint installer > Personal install package).
+LA="$SSTAGE/app/installer/linux"; mkdir -p "$LA/agent" "$LA/efd-linux/assets"
+cp "$OUT/agent-linux/EFD_Agent" "$LA/agent/"
+cp "$ROOT/agent/deploy/install-agent.sh" "$ROOT/agent/deploy/efd-agent.service" "$LA/"
+cp -r "$ROOT/linux" "$ROOT/rules" "$ROOT/iocs" "$LA/efd-linux/" && cp "$ROOT/assets/efd-icon-256.png" "$LA/efd-linux/assets/"
 makensis -V2 -DSTAGE="$SSTAGE" -DVERSION="$SVERSION" -DOUTFILE="$OUT/EFD_Server_Setup.exe" "$ROOT/installer/efd_server_setup.nsi"
 
 # ---- Admin Console + Agent for Linux

@@ -1,6 +1,11 @@
 ; EFD - Endpoint Forensics & Detection: Windows installer (NSIS 3).
 ; Build with installer/build.sh (Linux) or: makensis /DSTAGE=<staged folder> /DVERSION=3.2.0 efd_setup.nsi
 
+; Fresh install (3.6.0 round 16): an interactive install moves an earlier C:\EFD_Cases evidence folder to
+; C:\EFD_Cases_backup_<date> (kept, never deleted) and clears stale live alerts, so every Dashboard page opens
+; empty for a new user. Silent installs (/S, used by the agent self-update) keep the data; /KEEPDATA keeps it
+; interactively and /FRESH forces a fresh start.
+
 Unicode true
 !ifndef STAGE
   !define STAGE "stage"
@@ -43,7 +48,7 @@ VIAddVersionKey "LegalCopyright" "EFD"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${STAGE}\welcome.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${STAGE}\welcome.bmp"
 !define MUI_WELCOMEPAGE_TITLE "EFD - Endpoint Forensics && Detection"
-!define MUI_WELCOMEPAGE_TEXT "This installs EFD ${VERSION}: endpoint forensics, detection and response for Windows: darkweb investigation, malware scanning, triage and containment.$\r$\n$\r$\nFull package: the EFD Dashboard with its system tray icon, the collection scripts, the YARA engine and rules, Sysinternals Autoruns and ProcDump (downloaded from Microsoft), the Linux edition, and the optional EFD Agent that reports to an EFD Admin Console.$\r$\n$\r$\nEvidence is written to C:\EFD_Cases by default and is never removed by the uninstaller."
+!define MUI_WELCOMEPAGE_TEXT "This installs EFD ${VERSION}: endpoint forensics, detection and response for Windows: darkweb investigation, malware scanning, triage and containment.$\r$\n$\r$\nFull package: the EFD Dashboard with its system tray icon, the collection scripts, the YARA engine and rules, Sysinternals Autoruns and ProcDump (downloaded from Microsoft), the Linux edition, and the optional EFD Agent that reports to an EFD Admin Console.$\r$\n$\r$\nEvidence is written to C:\EFD_Cases by default and is never removed by the uninstaller.$\r$\n$\r$\nThis is a fresh install: results from an earlier installation are moved to C:\EFD_Cases_backup_<date>, so every page starts empty."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\EFD Dashboard.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open the EFD Dashboard"
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\README.md"
@@ -68,6 +73,7 @@ Var AgentFp
 Var hServer
 Var hCode
 Var hFp
+Var Fresh
 
 
 Function un.onInit
@@ -78,6 +84,9 @@ Section "EFD Dashboard and scripts (required)" SecCore
   SectionIn RO
   ; Close a running tray icon so its program can be replaced (upgrade).
   nsExec::Exec 'taskkill.exe /F /IM EFD_Tray.exe'
+  ${If} $Fresh == "1"
+    Call FreshStart
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File "${STAGE}\EFD Dashboard.exe"
   File "${STAGE}\EFD_Tray.exe"
@@ -200,11 +209,61 @@ Function .onInit
   ${IfNot} ${Errors}
     !insertmacro UnselectSection ${SecSysint}
   ${EndIf}
+  ; Fresh start unless silent (agent self-update / scripted deployment) or /KEEPDATA; /FRESH forces it.
+  StrCpy $Fresh "1"
+  ${If} ${Silent}
+    StrCpy $Fresh "0"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/KEEPDATA" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Fresh "0"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/FRESH" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Fresh "1"
+  ${EndIf}
   ; Agent self-update from the Admin Console runs: EFD_Setup.exe /S /AGENT /NOSYSINTERNALS /NODESKTOP
   ClearErrors
   ${GetOptions} $R0 "/NODESKTOP" $R1
   ${IfNot} ${Errors}
     !insertmacro UnselectSection ${SecDesktop}
+  ${EndIf}
+FunctionEnd
+
+; Moves results from an earlier installation aside so the Dashboard starts clean (nothing is deleted).
+Function FreshStart
+  nsExec::Exec 'taskkill.exe /F /IM "EFD Dashboard.exe"'
+  StrCpy $R6 $WINDIR 2
+  ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
+  ${If} ${FileExists} "$R6\EFD_Cases\*.*"
+    StrCpy $R8 "$R6\EFD_Cases_backup_$2$1$0_$4$5$6"
+    StrCpy $R7 0
+    ${Do}
+      ClearErrors
+      Rename "$R6\EFD_Cases" "$R8"
+      ${IfNot} ${Errors}
+        DetailPrint "Fresh install: earlier EFD results moved to $R8"
+        ${Break}
+      ${EndIf}
+      IntOp $R7 $R7 + 1
+      ${If} $R7 >= 8
+        MessageBox MB_ICONEXCLAMATION|MB_OK "The earlier EFD results in $R6\EFD_Cases could not be moved (a file is in use). Setup keeps them; use Delete all on a page, or close programs using the folder and run setup again for a fresh start."
+        ${Break}
+      ${EndIf}
+      Sleep 1000
+    ${Loop}
+  ${EndIf}
+  ; Live alerts and tray notes of the earlier installation (the admin lock, policy and schedules stay).
+  ReadEnvStr $R9 PROGRAMDATA
+  ${If} ${FileExists} "$R9\EFD\webguard\events.csv"
+    CreateDirectory "$R9\EFD\backup_$2$1$0_$4$5$6"
+    Rename "$R9\EFD\webguard\events.csv" "$R9\EFD\backup_$2$1$0_$4$5$6\events.csv"
+  ${EndIf}
+  ${If} ${FileExists} "$R9\EFD\notify\*.*"
+    CreateDirectory "$R9\EFD\backup_$2$1$0_$4$5$6"
+    Rename "$R9\EFD\notify" "$R9\EFD\backup_$2$1$0_$4$5$6\notify"
   ${EndIf}
 FunctionEnd
 
