@@ -1,5 +1,9 @@
 ; EFD Admin Console: Windows installer (NSIS 3).
 ; Build with installer/build.sh. Silent: EFD_Server_Setup.exe /S [/PORT=8443]
+; A normal (interactive) install is always a fresh install: earlier console data in ProgramData\EFD Server is
+; moved to "EFD Server_backup_<date>" first, so the console opens on "Create the first administrator".
+; Silent installs (/S, used by the console's own self-update) keep the data. /KEEPDATA keeps it interactively, /FRESH
+; starts fresh also when silent.
 
 Unicode true
 !ifndef STAGE
@@ -32,6 +36,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "EFD"
 
 Var Port
+Var Fresh
 
 !define MUI_ICON "${STAGE}\efd.ico"
 !define MUI_UNICON "${STAGE}\efd.ico"
@@ -43,7 +48,7 @@ Var Port
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${STAGE}\welcome.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${STAGE}\welcome.bmp"
 !define MUI_WELCOMEPAGE_TITLE "EFD Admin Console"
-!define MUI_WELCOMEPAGE_TEXT "This installs the EFD Admin Console ${VERSION}: the central dashboard that monitors your laptops and desktops running the EFD Agent.$\r$\n$\r$\nIt runs as the Windows service $\"EFD Admin Console$\" on HTTPS port 8443 with its own certificate. After setup, open https://localhost:8443 on this computer to create the first administrator.$\r$\n$\r$\nThe EFD endpoint installer (EFD_Setup.exe) is included: download it from the console page $\"Endpoint installer$\".$\r$\n$\r$\nThe database stays in ProgramData\EFD Server and is kept if you uninstall."
+!define MUI_WELCOMEPAGE_TEXT "This installs the EFD Admin Console ${VERSION}: the central dashboard that monitors your laptops and desktops running the EFD Agent.$\r$\n$\r$\nIt runs as the Windows service $\"EFD Admin Console$\" on HTTPS port 8443 with its own certificate. After setup, open https://localhost:8443 on this computer to create the first administrator.$\r$\n$\r$\nThe EFD endpoint installer (EFD_Setup.exe) is included: download it from the console page $\"Endpoint installer$\".$\r$\n$\r$\nThis is a fresh install: if an earlier EFD Admin Console database exists in ProgramData\EFD Server, it is moved to a backup folder (EFD Server_backup_<date>) and the console starts clean."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenConsole
 !define MUI_FINISHPAGE_RUN_TEXT "Open the Admin Console (https://localhost:8443)"
@@ -71,6 +76,21 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $Port $R1
   ${EndIf}
+  ; Fresh install unless silent (self-update) or /KEEPDATA; /FRESH forces it.
+  StrCpy $Fresh "1"
+  ${If} ${Silent}
+    StrCpy $Fresh "0"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/KEEPDATA" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Fresh "0"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/FRESH" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Fresh "1"
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit
@@ -85,6 +105,29 @@ Section "EFD Admin Console" SecMain
   SectionIn RO
   nsExec::Exec 'sc.exe stop EFDServer'
   Sleep 2000
+  ReadEnvStr $R9 PROGRAMDATA
+  ${If} $Fresh == "1"
+  ${AndIf} ${FileExists} "$R9\EFD Server\*.*"
+    ; Fresh install: move the old database, certificate and settings aside (kept as a backup, never deleted).
+    nsExec::Exec 'taskkill.exe /F /IM EFD.Server.exe'
+    ${GetTime} "" "L" $0 $1 $2 $3 $4 $5 $6
+    StrCpy $R8 "$R9\EFD Server_backup_$2$1$0_$4$5$6"
+    StrCpy $R7 0
+    ${Do}
+      ClearErrors
+      Rename "$R9\EFD Server" "$R8"
+      ${IfNot} ${Errors}
+        DetailPrint "Fresh install: earlier console data moved to $R8"
+        ${Break}
+      ${EndIf}
+      IntOp $R7 $R7 + 1
+      ${If} $R7 >= 15
+        MessageBox MB_ICONEXCLAMATION|MB_OK "The earlier console data in $R9\EFD Server could not be moved (a file is in use). Setup keeps it; close programs using it and run setup again for a fresh start."
+        ${Break}
+      ${EndIf}
+      Sleep 1000
+    ${Loop}
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File /r "${STAGE}\app\*.*"
   File "${STAGE}\efd.ico"

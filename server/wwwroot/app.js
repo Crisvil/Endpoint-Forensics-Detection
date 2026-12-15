@@ -182,6 +182,16 @@ function findingsTable(cols, rows, opt) {
   return wrap;
 }
 
+// Esc leaves the Endpoints graph full screen view (before anything else uses Esc).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !state.ui || !state.ui.graphFull || $("dlg").open) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  state.ui.graphFull = false;
+  document.body.classList.remove("kg-fullscreen");
+  document.querySelectorAll(".kg-wrap.full").forEach((w) => w.classList.remove("full"));
+  render(true);
+}, true);
+
 document.addEventListener("keydown", (e) => {
   const t = e.target, typing = t && (t.tagName === "INPUT" && t.type !== "checkbox" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
   const sel = state.activeSel;
@@ -352,41 +362,34 @@ async function boot() {
 
 const isLocalHost = () => ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname);
 
-// mode: "login", "setup" (first administrator, on the server itself) or "register" (new account with an invitation code).
+// mode: "login" or "setup" (first administrator, on the server itself). There is no self-service sign-up:
+// Admins add users under Settings > Users.
 function showAuth(mode) {
-  if (mode === true) mode = "setup"; else if (!mode) mode = "login";
+  if (mode === true) mode = "setup"; else if (mode !== "setup") mode = "login";
   clearInterval(state.timer);
   stopStream();
   $("shell").classList.add("hidden");
   $("auth").classList.remove("hidden");
-  const setup = mode === "setup", reg = mode === "register";
-  $("authTitle").textContent = setup ? "Create the first administrator" : reg ? "Create your account" : "Sign in";
+  const setup = mode === "setup";
+  $("authTitle").textContent = setup ? "Create the first administrator" : "Sign in";
   $("authHint").textContent = setup
     ? (isLocalHost()
-      ? "Welcome to EFD. No account exists yet: choose the administrator's username and a password of at least 12 characters. You can add more users and send invitation codes later under Settings > Users."
-      : "No account exists yet. For safety the first administrator can only be created on the server itself: open https://localhost:" + state.port + " in a browser on the EFD server. After that, other people create their own accounts here with an invitation code.")
-    : reg ? "Enter the invitation code an EFD Admin gave you, then choose your username and a password of at least 12 characters. The code works once and gives the role the Admin chose."
-    : "";
-  $("authCodeRow").classList.toggle("hidden", !reg);
-  $("authCode").required = reg;
-  $("authPass2Row").classList.toggle("hidden", !(setup || reg));
-  $("authPass").autocomplete = setup || reg ? "new-password" : "current-password";
-  $("authBtn").textContent = setup ? "Create administrator" : reg ? "Create account" : "Sign in";
-  $("authAlt").textContent = reg ? "Back to sign in" : "Have an invitation code? Create an account";
-  $("authAlt").classList.toggle("hidden", setup);
-  $("authAlt").onclick = () => { $("authError").textContent = ""; showAuth(reg ? "login" : "register"); };
+      ? "Welcome to EFD. No account exists yet: choose the administrator's username and a password of at least 12 characters. You can add more users later under Settings > Users."
+      : "No account exists yet. For safety the first administrator can only be created on the server itself: open https://localhost:" + state.port + " in a browser on the EFD server. After that, an Admin adds other users under Settings > Users.")
+    : "Need an account? Ask an EFD Admin to add you under Settings > Users.";
+  $("authPass2Row").classList.toggle("hidden", !setup);
+  $("authPass").autocomplete = setup ? "new-password" : "current-password";
+  $("authBtn").textContent = setup ? "Create administrator" : "Sign in";
   $("authForm").onsubmit = async (e) => {
     e.preventDefault();
     $("authError").textContent = "";
-    if ((setup || reg) && $("authPass").value !== $("authPass2").value) { $("authError").textContent = "Passwords do not match."; return; }
+    if (setup && $("authPass").value !== $("authPass2").value) { $("authError").textContent = "Passwords do not match."; return; }
     try {
       const body = { username: $("authUser").value, password: $("authPass").value };
-      if (reg) body.code = $("authCode").value;
-      const r = await api("POST", setup ? "/api/auth/setup" : reg ? "/api/auth/register" : "/api/auth/login", body);
+      const r = await api("POST", setup ? "/api/auth/setup" : "/api/auth/login", body);
       state.user = r.username || body.username; state.csrf = r.csrf;
       try { const me = await api("GET", "/api/auth/me"); state.role = me.role || "Admin"; state.csrf = me.csrf || state.csrf; state.user = me.username || state.user; } catch { state.role = "Admin"; }
-      $("authPass").value = ""; $("authPass2").value = ""; $("authCode").value = "";
-      if (reg) toast("Account created. Welcome, " + state.user + "!");
+      $("authPass").value = ""; $("authPass2").value = "";
       showShell();
     } catch (err) { $("authError").textContent = err.message; }
   };
@@ -497,7 +500,7 @@ function deleteWebEvents(list) {
 // ------------------------------------------------------------ navigation
 
 function go(view, arg) {
-  if (view !== state.view || arg !== state.arg) state.ui.showApps = false, state.ui.appFilter = "";
+  if (view !== state.view || arg !== state.arg) { state.ui.showApps = false; state.ui.appFilter = ""; state.ui.graphFull = false; document.body.classList.remove("kg-fullscreen"); }
   state.view = view; state.sub = false; state.arg = arg; state.activeSel = null;
   state.findingsNode = null;
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === ({ breakdown: "overview", endpoint: "endpoints", assessReport: "assessment" }[view] || view)));
@@ -508,20 +511,38 @@ function go(view, arg) {
 async function render(quiet) {
   const views = { overview, breakdown, endpoints, endpoint: endpointPage, remediation, findings, jobs, enroll, installer, updates, audit, settings, guide,
     siem: siemView, siemAlerts, siemRules, owasp: owaspView, assessment: assessmentView, quarantine: quarantineView, assessReport: assessmentReportView };
+  const view = state.view, arg = state.arg, main = $("main"), cacheKey = view + "|" + (arg ?? "");
+  // Zero delay on click: show the page at once (its last view, or its title while it loads for the first time),
+  // then swap in the fresh page as soon as the data is back. Pages with one-time secrets are never cached.
+  if (!quiet) {
+    const cached = NO_VIEW_CACHE.includes(view) ? null : viewCache.get(cacheKey);
+    const title = (document.querySelector('#nav a[data-view="' + view + '"]') || {}).textContent;
+    const instant = cached || h("div", {}, h("h1", {}, (title || "").replace(/\s+\d+$/, "").trim() || "Loading"), h("div", { class: "loading-bar" }));
+    pinPageHead(instant);
+    main.replaceChildren(instant);
+    main.scrollTop = 0;
+  }
+  if (!quiet) main.classList.add("refreshing");
   try {
     topStats();
-    const view = state.view, main = $("main"), keep = main.scrollTop;
+    const keep = main.scrollTop;
     const node = await (views[view] || overview)(state.arg);
-    if (node && view === state.view) {
-      if (quiet && keep > 90) node.querySelectorAll(".sticky-summary").forEach((x) => x.classList.add("compact"));
+    if (node && view === state.view && arg === state.arg) {
+      if (!NO_VIEW_CACHE.includes(view)) { viewCache.delete(cacheKey); viewCache.set(cacheKey, node); if (viewCache.size > 24) viewCache.delete(viewCache.keys().next().value); }
+      pinPageHead(node);
+      if (quiet && keep > 90) node.querySelectorAll(".sticky-summary, .page-head").forEach((x) => x.classList.add("compact"));
       main.replaceChildren(node);
       main.scrollTop = quiet ? keep : 0;
       if (quiet) main.dispatchEvent(new Event("scroll"));
     }
   } catch (err) {
-    if (!quiet) $("main").replaceChildren(h("div", { class: "error" }, err.message));
+    if (!quiet && view === state.view) $("main").replaceChildren(h("div", { class: "error" }, err.message));
+  } finally {
+    if (view === state.view) main.classList.remove("refreshing");
   }
 }
+const viewCache = new Map();
+const NO_VIEW_CACHE = ["enroll"];
 
 async function topStats() {
   const o = await api("GET", "/api/overview");
@@ -1174,8 +1195,13 @@ async function consoleUpdateCard() {
       } }, "Upload and install")));
 }
 
+// Link to a GitHub release page (https://github.com/Crisvil/Endpoint-Forensics-Detection/releases/tag/<version>).
+const RELEASES = "https://github.com/Crisvil/Endpoint-Forensics-Detection/releases";
+const tagUrl = (v) => v && v !== "?" && v !== "none" ? RELEASES + "/tag/" + encodeURIComponent(String(v).replace(/^v/i, "")) : RELEASES;
+const relLink = (url, text) => h("a", { href: url || RELEASES, target: "_blank", rel: "noopener noreferrer", class: "rel-link" }, text);
+
 async function updates() {
-  const u = await api("GET", "/api/updates");
+  const [u, cuCard, tiCard] = await Promise.all([api("GET", "/api/updates"), consoleUpdateCard(), threatIntelCard()]);
   const pkg = (k) => u.packages.find((p) => p.kind === k);
   const checkOut = h("div", {});
   const feed = h("input", { value: u.feed, maxlength: "400" });
@@ -1186,10 +1212,13 @@ async function updates() {
     h("div", { class: "kv" },
       h("div", {}, "Console"), h("div", {}, r.consoleUpdate ? h("b", { class: "ok" }, "Version " + r.consoleLatest + " is available") : "Up to date" + (r.consoleLatest ? " (latest " + r.consoleLatest + ")" : "")),
       r.release ? h("div", {}, "Latest release") : null, r.release ? h("div", {}, r.release) : null,
-      r.agentLatest ? h("div", {}, "Agent (EFD_Setup.exe)") : null, r.agentLatest ? h("div", {}, r.agentLatest) : null,
+      r.agentLatest ? h("div", {}, "Windows agent (EFD_Setup.exe)") : null, r.agentLatest ? h("div", {}, h("b", { class: r.agentNewer ? "ok" : null }, r.agentLatest + (r.agentNewer ? " is available" : "")), "  ",
+        relLink(r.releaseTagUrl || tagUrl(r.agentLatest), "Release " + r.agentLatest), r.agentWinUrl ? ["  ", relLink(r.agentWinUrl, "Download")] : null) : null,
+      r.agentLatest ? h("div", {}, "Linux agent (EFD_Server_linux.tar.gz)") : null, r.agentLatest ? h("div", {}, h("b", {}, r.agentLatest), "  ",
+        relLink(r.releaseTagUrl || tagUrl(r.agentLatest), "Release " + r.agentLatest), r.agentLinuxUrl ? ["  ", relLink(r.agentLinuxUrl, "Download")] : null) : null,
       h("div", {}, "Signature pack"), h("div", {}, r.signaturesUrl ? (r.signaturesLatest || "available") : "none in the feed")),
     h("div", { class: "row" },
-      r.consoleUrl ? h("a", { href: r.consoleUrl, target: "_blank", rel: "noopener noreferrer" }, "Open the download page") : null,
+      h("a", { href: r.releaseTagUrl || r.consoleUrl || RELEASES, target: "_blank", rel: "noopener noreferrer" }, "Open the download page"),
       r.signaturesUrl ? h("button", { class: "primary", onclick: () => fetchSigs() }, "Download and publish the signature pack") : null),
     r.releaseNotes ? h("div", { class: "codebox" }, r.releaseNotes) : null));
 
@@ -1206,9 +1235,10 @@ async function updates() {
     const p = pkg(kind);
     return h("div", { class: "card" },
       h("h3", {}, { "signatures": "Detection signatures (YARA, IOCs, hashes)", "agent-win": "Windows agent package (EFD_Setup.exe)", "agent-linux": "Linux agent (EFD_Agent)" }[kind]),
-      h("p", { class: "muted small" }, hint),
+      h("p", { class: "muted small" }, hint, kind === "signatures" ? null : [" Get it from ", relLink(tagUrl(u.efdRelease), "GitHub release " + u.efdRelease), "."]),
       p ? h("div", { class: "kv" },
-        h("div", {}, "Published"), h("div", {}, h("b", {}, p.version), " by " + (p.uploaded_by || "?") + ", " + when(p.uploaded)),
+        h("div", {}, "Published"), h("div", {}, h("b", {}, p.version), " by " + (p.uploaded_by || "?") + ", " + when(p.uploaded),
+          kind === "signatures" ? null : ["  ", relLink(tagUrl(p.version), "Release " + p.version + " on GitHub")]),
         h("div", {}, "Size"), h("div", {}, bytes(p.size)),
         h("div", {}, "SHA-256"), h("div", {}, h("code", {}, p.sha256)),
         p.notes ? h("div", {}, "Notes") : null, p.notes ? h("div", {}, p.notes) : null) : h("p", { class: "muted" }, "Nothing published yet."),
@@ -1232,7 +1262,8 @@ async function updates() {
   return h("div", {}, h("h1", {}, "Updates"),
     h("div", { class: "card" }, h("h2", {}, "EFD Admin Console"),
       h("div", { class: "kv" },
-        h("div", {}, "Installed version"), h("div", {}, h("b", {}, u.consoleVersion)),
+        h("div", {}, "Installed version"), h("div", {}, h("b", {}, u.consoleVersion), " (EFD " + u.efdRelease + ")  ", relLink(u.releaseTagUrl, "Release " + u.efdRelease + " on GitHub"),
+          "  ", relLink(u.releasesUrl, "All releases")),
         h("div", {}, "Last check"), h("div", {}, u.lastCheck ? when(u.lastCheck) + ": " + (u.lastCheckResult || "") : "never")),
       h("label", {}, "Update feed (GitHub latest-release API or an efd-update.json URL)", feed),
       h("label", { class: "inline" }, auto, " Push agent updates: endpoints older than the published agent package update themselves on their next check-in"),
@@ -1244,8 +1275,8 @@ async function updates() {
           try { showCheck(await api("POST", "/api/updates/check")); } catch (err) { msg.textContent = err.message; } finally { e.target.disabled = false; }
         } }, "Check for updates"))),
     checkOut,
-    await consoleUpdateCard(),
-    await threatIntelCard(),
+    cuCard,
+    tiCard,
     h("h2", {}, "Packages published to agents"),
     h("p", { class: "muted" }, "Agents download these over their pinned HTTPS connection and verify the SHA-256 before using them. Signature packs are installed automatically; agent packages only when Push agent updates is on."),
     uploader("signatures", ".zip", false, "A .zip with manifest.json, rules/*.yar and iocs/*.csv, iocs/bad_hashes.txt. Agents install it into scripts\\rules\\updates and scripts\\iocs\\updates and use it in every scan."),
@@ -1253,7 +1284,7 @@ async function updates() {
     uploader("agent-linux", "", true, "The EFD_Agent program from EFD_Server_linux.tar.gz (agent folder). Linux agents replace their binary and restart."),
     h("div", { class: "row charts" },
       h("div", { class: "card grow" }, h("h3", {}, "Agent versions in the fleet"),
-        table([["Version", (r) => r.version], ["Endpoints", (r) => r.n]], u.agentVersions)),
+        table([["Version", (r) => r.version], ["Endpoints", (r) => r.n], ["Release", (r) => r.version && r.version !== "?" ? relLink(tagUrl(r.version), "releases/tag/" + r.version) : ""]], u.agentVersions)),
       h("div", { class: "card grow" }, h("h3", {}, "Signature versions in the fleet"),
         table([["Version", (r) => r.version], ["Endpoints", (r) => r.n]], u.signatureVersions))));
 }
@@ -1393,6 +1424,40 @@ async function guide() {
 // ------------------------------------------------------------ roles, sticky summary
 
 const isViewer = () => state.role === "Viewer";
+
+// Every console page keeps its title row (and its search/filter bar when it has one, class "page-head") at the top
+// while the content scrolls, and table column headers stay visible under it. The heights are measured into CSS
+// variables so the sticky title, summary panel and table headers stack without covering each other.
+function pinPageHead(node) {
+  if (!node || !node.firstElementChild) return;
+  let head = node.querySelector(":scope > .page-head");
+  const first = node.firstElementChild;
+  if (!head && !first.classList.contains("sticky-summary") && (first.tagName === "H1" || (first.classList.contains("row") && first.querySelector(":scope > h1")))) {
+    head = first; head.classList.add("page-head");
+  }
+  const main = $("main");
+  const measure = () => {
+    if (!document.contains(node)) return;
+    const hh = head && document.contains(head) ? Math.ceil(head.getBoundingClientRect().height) : 0;
+    const sum = node.querySelector(".sticky-summary");
+    main.style.setProperty("--head-h", hh + "px");
+    main.style.setProperty("--sum-h", (sum ? Math.ceil(sum.getBoundingClientRect().height) : 0) + "px");
+  };
+  if (state.headObs) state.headObs.disconnect();
+  if (window.ResizeObserver) {
+    state.headObs = new ResizeObserver(measure);
+    if (head) state.headObs.observe(head);
+    const sum = node.querySelector(".sticky-summary"); if (sum) state.headObs.observe(sum);
+  }
+  if (head) {
+    const onScroll = () => {
+      if (!document.contains(head)) { main.removeEventListener("scroll", onScroll); return; }
+      if (main.scrollTop > 90) head.classList.add("compact"); else if (main.scrollTop < 10) head.classList.remove("compact");
+    };
+    main.addEventListener("scroll", onScroll);
+  }
+  requestAnimationFrame(measure);
+}
 
 // Summary panels (tiles and donuts) stay at the top while the lists below scroll; they shrink once scrolled.
 function stickySummary(...nodes) {
@@ -1804,12 +1869,24 @@ function graphView(model, kindsOn, showLabels) {
     const x0 = Math.min(...xs) - 60, x1 = Math.max(...xs) + 60, y0 = Math.min(...ys) - 50, y1 = Math.max(...ys) + 60;
     const w = Math.max(x1 - x0, (y1 - y0) * W / H, 300); vb.w = w; vb.h = w * H / W; vb.x = (x0 + x1) / 2 - vb.w / 2; vb.y = (y0 + y1) / 2 - vb.h / 2; apply();
   };
-  const wrap = h("div", { class: "tg-wrap kg-wrap" }, root);
+  // Full screen survives live refreshes (state.ui.graphFull) and Esc returns to the normal view.
+  const wrap = h("div", { class: "tg-wrap kg-wrap" + (ui.graphFull ? " full" : "") }, root);
+  const fullBtn = h("button", { class: "ghost", title: "Full screen (Esc to exit)", onclick: () => setGraphFull(!ui.graphFull) }, ui.graphFull ? "Exit full screen (Esc)" : "Full screen");
+  const exitBtn = h("button", { class: "kg-exit", title: "Back to the normal view (Esc)", onclick: () => setGraphFull(false) }, "Exit full screen (Esc)");
+  wrap.append(exitBtn);
+  const setGraphFull = (on) => {
+    ui.graphFull = !!on;
+    wrap.classList.toggle("full", ui.graphFull);
+    document.body.classList.toggle("kg-fullscreen", ui.graphFull);
+    fullBtn.textContent = ui.graphFull ? "Exit full screen (Esc)" : "Full screen";
+    setTimeout(fit, 0);
+  };
+  document.body.classList.toggle("kg-fullscreen", !!ui.graphFull);
   const tools = h("div", { class: "row kg-tools" },
     h("button", { class: "ghost", onclick: fit }, "Fit to view"),
     h("button", { class: "ghost", onclick: () => { nodes.forEach((n) => delete pos[n.id]); ui.graphVB = null; render(true); } }, "Re-arrange"),
     h("button", { class: "ghost", onclick: () => { nodes.forEach((n) => { P.get(n.id).pin = false; }); gNodes.querySelectorAll(".pinned").forEach((x) => x.classList.remove("pinned")); settle(80); } }, "Unpin all"),
-    h("button", { class: "ghost", onclick: () => { wrap.classList.toggle("full"); } }, "Full screen"),
+    fullBtn,
     h("span", { class: "muted small grow" }, nodes.length + " objects, " + edges.length + " relationships"),
     Object.entries(GRAPH_KINDS).map(([k, [label]]) => h("span", { class: "tg-leg small" }, kindIcon(k), label)));
   if (!ui.graphVB || fresh === nodes.length) setTimeout(fit, 0);
@@ -1992,7 +2069,7 @@ function policyDialog(a) {
 // ------------------------------------------------------------ users (Admin or read-only Viewer)
 
 async function usersSection(admins, nu, np, mine, msg2) {
-  const audit = (await api("GET", "/api/audit")).filter((x) => /^(login|login-failed|setup|password-changed|user-|admin-added|invite-|register)/.test(x.action || "")).slice(0, 200);
+  const audit = (await api("GET", "/api/audit")).filter((x) => /^(login|login-failed|setup|password-changed|user-|admin-added)/.test(x.action || "")).slice(0, 200);
   const role = h("select", {}, h("option", { value: "Admin" }, "Admin (full control)"), h("option", { value: "Viewer" }, "Viewer (read-only)"));
   const edit = (u) => {
     const r = h("select", {}, ["Admin", "Viewer"].map((x) => h("option", { value: x, selected: x === u.role ? true : null }, x)));
@@ -2025,38 +2102,8 @@ async function usersSection(admins, nu, np, mine, msg2) {
         msg2.textContent = "";
         try { await api("POST", "/api/admins", { username: nu.value, password: np.value, role: role.value, myPassword: mine.value }); toast("User added"); render(false); }
         catch (e) { msg2.textContent = e.message; } } }, "Add user")),
-    viewer ? null : await invitesCard(),
     h("h3", {}, "Sign-ins and user changes"),
     table([["Time", (x) => new Date(x.time).toLocaleString()], ["Who", (x) => x.actor], ["Event", (x) => x.action], ["User", (x) => x.target], ["Detail", (x) => x.detail, "wrap"], ["From", (x) => x.ip]], audit));
-}
-
-// Invitation codes: an Admin creates a one-time code; the new person opens the console, chooses
-// "Create an account" on the sign-in page and picks their own username and password.
-async function invitesCard() {
-  let list = [];
-  try { list = await api("GET", "/api/invites"); } catch { }
-  const role = h("select", {}, h("option", { value: "Viewer" }, "Viewer (read-only)"), h("option", { value: "Admin" }, "Admin (full control)"));
-  const hours = h("select", {}, [[1, "1 hour"], [24, "24 hours"], [72, "3 days"], [168, "7 days"]].map(([v, l]) => h("option", { value: v, selected: v === 24 ? true : null }, l)));
-  const note = h("input", { maxlength: "120", placeholder: "e.g. for Maria, SOC analyst" });
-  const msg = h("div", { class: "error" });
-  const status = (x) => x.used ? "Used by " + (x.used_by || "") : new Date(x.expires) < new Date() ? "Expired" : "Open";
-  return h("div", { class: "card" }, h("h2", {}, "Invite someone to create an account"),
-    h("p", { class: "muted small" }, "Creates a one-time invitation code. Give it to the person; on the console's sign-in page they click \"Have an invitation code? Create an account\" and choose their own username and password. The code is shown only once and stored hashed."),
-    h("div", { class: "row" }, h("label", {}, "Role", role), h("label", {}, "Valid for", hours), h("label", { class: "grow" }, "Note", note)), msg,
-    h("button", { class: "primary", onclick: async () => {
-      msg.textContent = "";
-      try {
-        const r = await api("POST", "/api/invites", { role: role.value, hours: Number(hours.value), note: note.value });
-        const link = location.origin + "/";
-        dialog("Invitation code", [h("p", {}, "Give this code to the person (it is shown only once):"), h("div", { class: "invite-code" }, r.code),
-          h("p", { class: "muted small" }, "Role: " + r.role + ". Valid until " + new Date(r.expires).toLocaleString() + ". They open " + link + " and click \"Create an account\"."),
-          h("button", { onclick: async () => { try { await navigator.clipboard.writeText(r.code); toast("Code copied"); } catch { toast("Copy is blocked by the browser; select the code instead.", true); } } }, "Copy code")]);
-        render(true);
-      } catch (e) { msg.textContent = e.message; } } }, "Create invitation code"),
-    list.length ? table([["Created", (x) => new Date(x.created).toLocaleString()], ["Role", (x) => x.role], ["Note", (x) => x.note, "wrap"], ["By", (x) => x.created_by],
-      ["Expires", (x) => new Date(x.expires).toLocaleString()], ["Status", status],
-      ["", (x) => x.used ? "" : h("button", { class: "small-btn danger", onclick: async () => { await api("DELETE", "/api/invites/" + x.id); toast("Invitation deleted"); render(true); } }, "Delete")]], list)
-      : h("p", { class: "muted small" }, "No invitations yet."));
 }
 
 // ------------------------------------------------------------ threat intel (Updates page)
@@ -2300,6 +2347,7 @@ async function siemView() {
   const cur = (/\blast:(\S+)/.exec(ui.siemQ) || [])[1] || "24h";
   const rows = d ? d.events : [];
   return h("div", {},
+    h("div", { class: "page-head" },
     h("div", { class: "row" }, h("h1", { class: "grow" }, "SIEM search"),
       h("button", { onclick: () => go("siemAlerts") }, "Alert queue"), h("button", { onclick: () => go("siemRules") }, "Detection rules")),
     h("div", { class: "card" },
@@ -2313,7 +2361,8 @@ async function siemView() {
         h("span", { class: "grow" }),
         saved.map((s0) => h("span", { class: "savedq" }, h("a", { title: s0.query, onclick: () => { ui.siemQ = s0.query; render(false); } }, s0.name),
           isViewer() ? null : h("button", { class: "x", title: "Delete saved search", onclick: async () => { await api("POST", "/api/siem/saved/" + s0.id + "/delete"); render(false); } }, "x")))),
-      h("p", { class: "muted small" }, "Fields: host: sev: (sev>=high) cat: kind: source:finding|web|audit|job owasp:A08 actor: last:15m|24h|7d. Words search title, detail, category and host; \"quotes\" for phrases, -word to exclude, OR between groups.")),
+      h("p", { class: "muted small ph-help" }, "Fields: host: sev: (sev>=high) cat: kind: source:finding|web|audit|job owasp:A08 actor: last:15m|24h|7d. Words search title, detail, category and host; \"quotes\" for phrases, -word to exclude, OR between groups."),
+      d ? h("div", { class: "row ph-count" }, h("b", { class: "grow" }, d.total + " events"), h("span", { class: "muted small" }, d.ms + " ms")) : null)),
     err ? h("div", { class: "error" }, err) : h("div", { class: "card" },
       h("div", { class: "row" }, h("b", { class: "grow" }, d.total + " events"), h("span", { class: "muted small" }, d.ms + " ms, " + d.histogram.unit + "ly buckets (UTC)")),
       histogram(d.histogram)),

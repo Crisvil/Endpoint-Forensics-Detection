@@ -574,22 +574,25 @@ public partial class MainWindow : Window
     {
         if (_runner.IsRunning) { MessageBox.Show("A run is already in progress.", "EFD"); return; }
         SetBusy(true, title + " running...");
+        _runner.ResetCancel();
         var started = DateTime.Now.AddSeconds(-2);
         int code = 0;
         try
         {
             foreach (var (script, args) in steps)
             {
+                if (_runner.Cancelled) break; // Stop run ends the whole run, not only the current script
                 string path = Path.Combine(_scriptsDir, script);
                 if (!File.Exists(path)) { Log("[!] Missing script: " + path, true); code = -1; break; }
                 Log($"> {script} {string.Join(" ", args.Select(a => a.Contains(' ') ? "\"" + a + "\"" : a))}", false);
                 code = await _runner.RunAsync(path, args, Env(), (line, err) => Dispatcher.BeginInvoke(() => Log(line, err)));
+                if (_runner.Cancelled) { Log($"[{script} stopped by user]", true); break; }
                 Log($"[{script} exited with code {code}]", code != 0);
                 codes?.Add(code);
             }
         }
         catch (Exception ex) { Log("[!] " + ex.Message, true); code = -1; }
-        SetBusy(false, $"{title} finished at {DateTime.Now:HH:mm:ss}");
+        SetBusy(false, _runner.Cancelled ? $"{title} stopped by user at {DateTime.Now:HH:mm:ss}" : $"{title} finished at {DateTime.Now:HH:mm:ss}");
         RefreshSearchIndex();
 
         var newest = new DirectoryInfo(root).Exists
@@ -633,7 +636,18 @@ public partial class MainWindow : Window
         GoTo("overview");
     }
 
-    void Cancel_Click(object sender, RoutedEventArgs e) { _runner.Cancel(); Log("[!] Run stopped by user.", true); }
+    // Stop run: ask Yes/No first, then stop everything at once (current script, its child processes, the remaining
+    // steps of a multi-script run and a Defender scan it started).
+    void Cancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_runner.IsRunning && !CancelBtn.IsEnabled) return;
+        if (MessageBox.Show(this, "Stop the running scan now?\n\nThe current script and any remaining steps are stopped immediately. Results collected so far stay in the case folder.",
+                "EFD - Stop run", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        _runner.Cancel();
+        CancelBtn.IsEnabled = false;
+        StatusText.Text = "Stopping...";
+        Log("[!] Run stopped by user.", true);
+    }
 
     void SetBusy(bool busy, string status)
     {
@@ -830,12 +844,14 @@ public partial class MainWindow : Window
         ["timeline"] = Circ(12, 12, 9) + "M12,7 V12 L15.5,14",
         ["registry"] = "M3.5,3.5 H10 V9 H3.5 Z M14,3.5 H20.5 V9 H14 Z M14,15 H20.5 V20.5 H14 Z M6.75,9 V17.75 H14 M10,6.25 H14",
         ["intel"] = "M4.9,19.1 A10,10 0 0,1 4.9,4.9 M19.1,4.9 A10,10 0 0,1 19.1,19.1 M7.8,16.2 A6,6 0 0,1 7.8,7.8 M16.2,7.8 A6,6 0 0,1 16.2,16.2 " + Circ(12, 12, 2),
-        ["quarantine"] = "M12,2.5 L19.5,5.5 V11 C19.5,15.8 16.3,19.6 12,21.5 C7.7,19.6 4.5,15.8 4.5,11 V5.5 Z M8.5,12 L11,14.5 L15.5,9.5",
+        // Quarantine: a locked vault box with a padlock (contained, restorable files).
+        ["quarantine"] = "M3.5,10 H20.5 V21 H3.5 Z M8,10 V6.5 C8,4.3 9.8,2.5 12,2.5 C14.2,2.5 16,4.3 16,6.5 V10 " + Circ(12, 14.6, 1.6) + "M12,16.2 V18.4",
         ["iocs"] = Circ(12, 12, 7.5) + Circ(12, 12, 2.5) + "M12,2 V5.5 M12,18.5 V22 M2,12 H5.5 M18.5,12 H22",
         ["reports"] = "M6,2.5 H14 L19,7.5 V21.5 H6 Z M14,2.5 V7.5 H19 M9,12.5 H16 M9,16.5 H14",
         ["settings"] = "M4,6 H20 M4,12 H20 M4,18 H20 " + Circ(9, 6, 2) + Circ(15, 12, 2) + Circ(8, 18, 2),
         ["threats"] = Circ(12, 12, 7.5) + Circ(12, 12, 3) + "M12,1.5 V6 M12,18 V22.5 M1.5,12 H6 M18,12 H22.5",
-        ["assess"] = "M12,2.5 L19.5,5.5 V11 C19.5,15.8 16.3,19.6 12,21.5 C7.7,19.6 4.5,15.8 4.5,11 V5.5 Z M8.5,11.5 L11,14 L15.5,9.5",
+        // Vulnerability Assessment: a risk gauge (score meter) with its needle, like the assessment score gauge.
+        ["assess"] = "M3,17 A9,9 0 0,1 21,17 M12,17 L16.2,10.8 " + Circ(12, 17, 1.4) + "M5.6,11.2 L7,12.2 M12,8 V9.7 M18.4,11.2 L17,12.2 M3,20.5 H21",
         ["bench"] = "M9,2.5 H15 M10,2.5 V9 L4.5,19 C4,20.2 4.7,21.5 6,21.5 H18 C19.3,21.5 20,20.2 19.5,19 L14,9 V2.5 M7,15 H17",
     };
 

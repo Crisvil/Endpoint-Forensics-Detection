@@ -120,7 +120,7 @@ app.Use(async (ctx, next) =>
 {
     var path = ctx.Request.Path.Value ?? "";
     bool open = !path.StartsWith("/api/") || path.StartsWith("/api/agent/") ||
-                path is "/api/auth/login" or "/api/auth/setup" or "/api/auth/state" or "/api/auth/register";
+                path is "/api/auth/login" or "/api/auth/setup" or "/api/auth/state";
     if (!open)
     {
         var token = ctx.Request.Cookies["efd_session"];
@@ -927,7 +927,18 @@ app.MapPost("/api/agents/{id}/delete", (HttpContext c, string id, JsonObject bod
 // ---------------------------------------------------------------- updates and signature packs
 
 string Current = typeof(Db).Assembly.GetName().Version?.ToString(3);
-const string DefaultFeed = "https://api.github.com/repos/Crisvil/EFD---Endpoint-Forensics-Detection/releases/latest";
+const string DefaultFeed = "https://api.github.com/repos/Crisvil/Endpoint-Forensics-Detection/releases/latest";
+// GitHub Releases page of EFD; a version's page is ReleasesPage + "/tag/" + version (for example .../releases/tag/3.6.0).
+const string ReleasesPage = "https://github.com/Crisvil/Endpoint-Forensics-Detection/releases";
+const string EfdRelease = "3.6.0"; // EFD package release this console ships with (EFD_Setup.exe, agents)
+// Consoles that saved a feed of an earlier repository name move to the current repository automatically.
+{
+    var savedFeed = db.Setting("update_feed");
+    if (!string.IsNullOrEmpty(savedFeed) && System.Text.RegularExpressions.Regex.IsMatch(savedFeed,
+            @"github\.com/repos/Crisvil/(EFD---Endpoint-Forensics-Detection|EFD-Endpoint-Forensics-Detection|Windows-Endpoint-Incident-Response)/", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        db.SetSetting("update_feed", DefaultFeed);
+}
+string TagUrl(string v) => string.IsNullOrWhiteSpace(v) || v == "?" ? ReleasesPage : ReleasesPage + "/tag/" + Uri.EscapeDataString(v.Trim());
 string PkgDir = Path.Combine(dataDir, "packages");
 Directory.CreateDirectory(PkgDir);
 string PkgPath(string kind) => Path.Combine(PkgDir, kind + ".bin");
@@ -936,6 +947,9 @@ string[] PkgKinds = { "signatures", "agent-win", "agent-linux" };
 object UpdatesView() => new
 {
     consoleVersion = Current,
+    efdRelease = EfdRelease,
+    releasesUrl = ReleasesPage,
+    releaseTagUrl = TagUrl(EfdRelease),
     feed = db.Setting("update_feed", DefaultFeed),
     autoUpdate = db.Setting("auto_update", "0") == "1",
     lastCheck = db.Setting("last_check"),
@@ -996,6 +1010,18 @@ async Task<JsonObject> ReadFeed()
     result["signaturesLatest"] = manifest?["signatures"]?["version"]?.ToString();
     result["signaturesUrl"] = manifest?["signatures"]?["url"]?.ToString();
     result["signaturesSha256"] = manifest?["signatures"]?["sha256"]?.ToString();
+    // A plain GitHub release (no efd-update.json): its tag is the EFD package version for the Windows and Linux agents.
+    string tag = root["tag_name"]?.ToString();
+    if (result["agentLatest"] == null && !string.IsNullOrEmpty(tag)) result["agentLatest"] = tag.TrimStart('v', 'V');
+    result["releaseTagUrl"] = TagUrl(result["agentLatest"]?.ToString() ?? tag);
+    result["releasesUrl"] = ReleasesPage;
+    if (root["assets"] is JsonArray all)
+    {
+        string A(Func<string, bool> m) => all.FirstOrDefault(a => m(a?["name"]?.ToString() ?? ""))?["browser_download_url"]?.ToString();
+        result["agentWinUrl"] = A(n => n.StartsWith("EFD_Setup.", StringComparison.OrdinalIgnoreCase) && (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)));
+        result["agentLinuxUrl"] = A(n => n.StartsWith("EFD_Server_linux", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase));
+    }
+    result["agentNewer"] = result["agentLatest"] != null && EFD.Shared.SignaturePack.IsNewer(result["agentLatest"].ToString(), EfdRelease);
     return result;
 }
 
@@ -1013,7 +1039,10 @@ app.MapPost("/api/updates/check", async (HttpContext c) =>
     {
         db.SetSetting("last_check", Db.Now());
         db.SetSetting("last_check_result", "Check failed: " + e.Message);
-        return Bad("Could not read the update feed: " + e.Message, 502);
+        string hint = e.Message.Contains("404") && db.Setting("update_feed", DefaultFeed) == DefaultFeed
+            ? " GitHub answers 404 while the repository is private or has no published release: make it public (or publish a release) and check again. Releases: " + ReleasesPage
+            : "";
+        return Bad("Could not read the update feed: " + e.Message + hint, 502);
     }
 });
 
@@ -1079,6 +1108,7 @@ app.MapPost("/api/updates/signatures/fetch", async (HttpContext c) =>
 string InstallerPath = Path.Combine(AppContext.BaseDirectory, "installer", "EFD_Setup.exe");
 (long size, DateTime mtime, string sha) installerHash = (0, DateTime.MinValue, null);
 object gate = new();
+(DateTime mtime, string ver) installerVersion = (DateTime.MinValue, null);
 
 object InstallerView()
 {
@@ -1094,12 +1124,20 @@ object InstallerView()
         }
         sha = installerHash.sha;
     }
-    string ver = System.Diagnostics.FileVersionInfo.GetVersionInfo(fi.FullName).ProductVersion;
+    string ver;
+    lock (gate)
+    {
+        if (installerVersion.mtime != fi.LastWriteTimeUtc) installerVersion = (fi.LastWriteTimeUtc, System.Diagnostics.FileVersionInfo.GetVersionInfo(fi.FullName).ProductVersion);
+        ver = installerVersion.ver;
+    }
     return new { available = true, name = fi.Name, size = fi.Length, sha256 = sha, version = string.IsNullOrWhiteSpace(ver) ? null : ver, built = fi.LastWriteTimeUtc.ToString("o"),
                  fingerprint, port, hostname = Environment.MachineName, addresses = LanAddresses() };
 }
 
 app.MapGet("/api/installer", () => Results.Json(InstallerView()));
+// Zero delay on the Endpoint installer page: hash the bundled EFD_Setup.exe (about 110 MB) once in the background
+// at startup, so the first click does not wait for it.
+_ = Task.Run(() => { try { InstallerView(); } catch { } });
 
 app.MapGet("/api/installer/download", (HttpContext c) =>
 {
@@ -1313,7 +1351,10 @@ app.MapPost("/api/console-update/check", async (HttpContext c) =>
     {
         db.SetSetting("console_last_check", Db.Now());
         db.SetSetting("console_last_check_result", "Check failed: " + e.Message);
-        return Bad("Could not read the update feed: " + e.Message, 502);
+        string hint = e.Message.Contains("404") && db.Setting("update_feed", DefaultFeed) == DefaultFeed
+            ? " GitHub answers 404 while the repository is private or has no published release: make it public (or publish a release) and check again. Releases: " + ReleasesPage
+            : "";
+        return Bad("Could not read the update feed: " + e.Message + hint, 502);
     }
 });
 
@@ -1930,51 +1971,10 @@ app.MapGet("/api/threatgraph", () =>
     return Results.Json(new { agents = agents.Select(a => new { id = a["id"], hostname = a["hostname"], label = a.GetValueOrDefault("label"), online = a["online"], verdict = a.GetValueOrDefault("last_verdict"), os = a.GetValueOrDefault("os") }), threats });
 });
 
-// ---------------------------------------------------------------- account invitations ("Create account" on the sign-in page)
-
-app.MapGet("/api/invites", (HttpContext c) => IsAdmin(c)
-    ? Results.Json(db.Query("SELECT id, role, note, created_by, created, expires, used_by, used FROM invites ORDER BY id DESC LIMIT 100"))
-    : Bad("Admins only.", 403));
-
-app.MapPost("/api/invites", (HttpContext c, JsonObject body) =>
-{
-    if (!IsAdmin(c)) return Bad("Admins only.", 403);
-    string role = RoleOf(body["role"]) ?? "Viewer";
-    int hours = int.TryParse(body["hours"]?.ToString(), out int hh) ? Math.Clamp(hh, 1, 168) : 24;
-    string code = string.Join("-", Enumerable.Range(0, 3).Select(_ => Security.NewToken(6).ToUpperInvariant().Replace("-", "X").Replace("_", "Y")[..5]));
-    db.Exec("INSERT INTO invites(code_hash,role,note,created_by,created,expires) VALUES($h,$r,$no,$by,$n,$e)",
-        new { h = Security.Sha256(code), r = role, no = Str(body["note"], 120), by = Admin(c), n = Db.Now(), e = DateTime.UtcNow.AddHours(hours).ToString("o") });
-    Audit(Admin(c), "invite-created", role, $"valid {hours} h; {Str(body["note"], 120)}", c);
-    return Results.Json(new { code, role, expires = DateTime.UtcNow.AddHours(hours).ToString("o") });
-});
-
-app.MapDelete("/api/invites/{id:long}", (HttpContext c, long id) =>
-{
-    if (!IsAdmin(c)) return Bad("Admins only.", 403);
-    db.Exec("DELETE FROM invites WHERE id=$id AND used IS NULL", new { id });
-    Audit(Admin(c), "invite-deleted", id.ToString(), "", c);
-    return Results.Ok();
-});
-
-// Anyone with a valid, unused invitation code can create their own account (with the role the Admin chose).
-app.MapPost("/api/auth/register", (HttpContext c, JsonObject body) =>
-{
-    string ip = ClientIp(c);
-    if (Throttled(ip)) return Bad("Too many attempts. Try again in 15 minutes.", 429);
-    string code = (body["code"]?.ToString() ?? "").Trim().ToUpperInvariant(), u = body["username"]?.ToString()?.Trim(), pw = body["password"]?.ToString();
-    var inv = db.One("SELECT id, role, expires, used FROM invites WHERE code_hash=$h", new { h = Security.Sha256(code) });
-    if (inv == null || inv["used"] != null || DateTime.Parse((string)inv["expires"]).ToUniversalTime() < DateTime.UtcNow)
-    { Fail(ip); Audit(u ?? "", "register-failed", u ?? "", "invalid or used invitation code", c); return Bad("The invitation code is not valid (wrong, expired or already used). Ask an Admin for a new one.", 403); }
-    if (string.IsNullOrWhiteSpace(u) || u.Length > 64) return Bad("Enter a username.");
-    if (Security.PasswordProblem(pw) is string prob) return Bad(prob);
-    if (db.Scalar("SELECT 1 FROM admins WHERE username=$u", new { u }) != null) return Bad("That username exists. Choose another one.");
-    string role = (string)inv["role"] == "Admin" ? "Admin" : "Viewer";
-    db.Exec("INSERT INTO admins(username,pw_hash,created,role,disabled) VALUES($u,$h,$n,$r,0)", new { u, h = Security.HashPassword(pw), n = Db.Now(), r = role });
-    db.Exec("UPDATE invites SET used=$n, used_by=$u WHERE id=$id", new { n = Db.Now(), u, id = inv["id"] });
-    failures.TryRemove(ip, out _);
-    Audit(u, "user-registered", u, "role " + role + " via invitation " + inv["id"], c);
-    return StartSession(c, Convert.ToInt64(db.Scalar("SELECT id FROM admins WHERE username=$u", new { u })), u);
-});
+// ---------------------------------------------------------------- account invitations: removed in 3.6.0 r15
+// Self-service sign-up with invitation codes is gone: Admins add users directly under Settings > Users. Any unused
+// invitation codes left in an older database stop working.
+db.Exec("DELETE FROM invites WHERE used IS NULL");
 
 // ============================================================================ round 11 (console 1.3.0)
 // OWASP Top 10:2025 view, AI vulnerability assessment scores, AI analyst and the SIEM (events, rules, alert queue).

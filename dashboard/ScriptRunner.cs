@@ -7,7 +7,11 @@ namespace EFD.Dashboard;
 public class ScriptRunner
 {
     Process _proc;
+    TaskCompletionSource<int> _tcs;
     public bool IsRunning => _proc != null && !_proc.HasExited;
+    /// <summary>Set by Cancel(): the caller must not start the next step of a multi-script run.</summary>
+    public bool Cancelled { get; private set; }
+    public void ResetCancel() => Cancelled = false;
 
     public static string FindScriptsDir()
     {
@@ -41,7 +45,8 @@ public class ScriptRunner
         foreach (var a in args) psi.ArgumentList.Add(a);
         foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
 
-        var tcs = new TaskCompletionSource<int>();
+        var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tcs = tcs;
         _proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
         _proc.OutputDataReceived += (_, e) => { if (e.Data != null) onLine(e.Data, false); };
         _proc.ErrorDataReceived += (_, e) => { if (e.Data != null) onLine(e.Data, true); };
@@ -52,8 +57,29 @@ public class ScriptRunner
         return tcs.Task;
     }
 
+    /// <summary>Stops the run immediately: kills the whole process tree (PowerShell and every child it started),
+    /// cancels a Microsoft Defender scan the run started, and completes the run task at once (exit code -2)
+    /// instead of waiting for output pipes to drain.</summary>
     public void Cancel()
     {
-        try { if (IsRunning) _proc.Kill(true); } catch { }
+        Cancelled = true;
+        var p = _proc;
+        try { if (p != null && !p.HasExited) p.Kill(true); } catch { }
+        _tcs?.TrySetResult(-2);
+        // Start-MpScan / MpCmdRun scans run inside the Defender service, not as our child, so killing the tree
+        // does not stop them. MpCmdRun -Scan -Cancel stops the scan that is in progress.
+        Task.Run(() =>
+        {
+            try
+            {
+                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                string mp = Path.Combine(pf, "Windows Defender", "MpCmdRun.exe");
+                if (!File.Exists(mp)) return;
+                var psi = new ProcessStartInfo(mp) { UseShellExecute = false, CreateNoWindow = true };
+                psi.ArgumentList.Add("-Scan"); psi.ArgumentList.Add("-Cancel");
+                using var c = Process.Start(psi); c?.WaitForExit(15000);
+            }
+            catch { }
+        });
     }
 }

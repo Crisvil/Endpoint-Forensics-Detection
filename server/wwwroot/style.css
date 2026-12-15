@@ -338,3 +338,23 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:rgb(var(--gc))
 .upd-banner{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:50;background:var(--panel);border:1px solid rgb(var(--gc));border-radius:10px;padding:10px 18px;
 box-shadow:0 0 0 1px rgba(var(--gc),.4),0 0 22px rgba(var(--gc),.5),0 0 40px rgba(var(--gp),.35);font-weight:600}
 @media (prefers-reduced-motion:reduce){.tile:hover,.va-gauge:hover,.va-rec:hover,.va-f:hover{transform:none}}
+/* round 15: Endpoints graph full screen exits with Esc or the button in its corner */
+.kg-wrap{position:relative}
+.kg-exit{display:none}
+.kg-wrap.full .kg-exit{display:block;position:absolute;top:10px;right:10px;z-index:2;background:var(--panel2);border:1px solid var(--accent);color:var(--text);border-radius:8px;padding:6px 12px;cursor:pointer}
+.kg-wrap.full .kg-exit:hover{background:var(--accent);color:#fff}
+/* round 15: page title / search bar stays at the top of every console page; table headers stay visible */
+.main{--head-h:0px;--sum-h:0px}
+.main .page-head{position:sticky;top:-18px;z-index:4;background:var(--bg);padding:8px 0 4px;margin-top:-8px}
+.main .page-head.compact{box-shadow:0 6px 12px -8px var(--shadow)}
+.main .page-head.compact .ph-help{display:none}
+.main .page-head .card{margin-bottom:6px}
+.main .page-head .ph-count{margin-top:6px}
+.main .sticky-summary{top:calc(var(--head-h) - 18px)}
+.main table{overflow:clip}
+.main table thead th{position:sticky;top:calc(var(--head-h) + var(--sum-h) - 20px);z-index:1;box-shadow:0 -3px 0 var(--bg)}
+.main .selbar{top:calc(var(--head-h) + var(--sum-h) - 18px)}
+/* round 15: instant page switch; a thin bar shows while fresh data loads */
+.loading-bar{height:3px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);background-size:200% 100%;animation:efdload 1s linear infinite;margin:10px 0}
+@keyframes efdload{from{background-position:200% 0}to{background-position:-200% 0}}
+.main.refreshing{cursor:progress}
