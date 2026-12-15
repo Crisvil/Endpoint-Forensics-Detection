@@ -50,8 +50,8 @@ jobs:
 
       - name: Syntax and ShellCheck
         run: |
-          bash -n linux/efd.sh linux/install.sh
-          shellcheck -S error linux/efd.sh linux/install.sh
+          bash -n linux/efd.sh linux/install.sh linux/efd_modules.sh
+          shellcheck -S error linux/efd.sh linux/install.sh linux/efd_modules.sh
 
       - name: Run efd.sh against a planted lab
         run: |
@@ -70,6 +70,19 @@ jobs:
           grep -q 'Known-bad hash' "$out/Malware_Indicators.csv"
           grep -q 'Double extension' "$out/Malware_Indicators.csv"
 
+      - name: Run the Linux feature modules (timeline, assess, threats, updates)
+        run: |
+          sudo bash linux/efd.sh timeline -o /tmp/efd_mod --days 2
+          sudo bash linux/efd.sh assess -o /tmp/efd_mod
+          sudo bash linux/efd.sh threats -o /tmp/efd_mod --sample 10
+          sudo bash linux/efd.sh updates -o /tmp/efd_mod
+          for f in Timeline_*/Timeline.csv Timeline_*/Timeline_Summary.txt Assessment_*/Assessment_Indicators.csv Assessment_*/Assessment_Score.json \
+                   Assessment_*/Assessment_Summary.txt Threats_*/Threats_Indicators.csv Threats_*/Threats_Summary.txt Software_*/Software_Updates.csv Software_*/Installed_Software.csv; do
+            ls /tmp/efd_mod/$f >/dev/null || { echo "missing $f"; exit 1; }
+          done
+          python3 -c "import json,glob; d=json.load(open(glob.glob('/tmp/efd_mod/Assessment_*/Assessment_Score.json')[0])); assert 0 <= d['score'] <= 100; print('score', d['score'], d['grade'])"
+          head -5 /tmp/efd_mod/Assessment_*/Assessment_Summary.txt
+
   admin-console:
     name: Admin Console + Agent end to end
     runs-on: ubuntu-latest
@@ -84,8 +97,11 @@ jobs:
 
       - name: Console, enrollment, remote scan, revoke
         run: |
-          shellcheck server/tests/e2e.sh server/deploy/install-server.sh agent/deploy/install-agent.sh installer/build.sh installer/get-yara.sh
+          shellcheck server/tests/e2e.sh server/tests/packages.sh server/deploy/install-server.sh agent/deploy/install-agent.sh installer/build.sh installer/get-yara.sh
           sudo -E env "PATH=$PATH" bash server/tests/e2e.sh
+
+      - name: Personal install packages (Windows + Linux), one-use code, device type
+        run: sudo -E env "PATH=$PATH" bash server/tests/packages.sh
 
   build:
     name: Build EFD launcher

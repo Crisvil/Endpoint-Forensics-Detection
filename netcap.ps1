@@ -289,6 +289,69 @@ $rows = foreach ($h in $hosts) {
 $rows = @($rows)
 $rows | Export-Csv -Path (Join-Path $outputPath 'Network_Devices.csv') -NoTypeInformation -Encoding UTF8
 
+# ---------------------------------------------------------------- deeper analysis (round 16)
+# Active connections of this computer by process, matched with the local threat-intel store (Threat Intel Feeds),
+# plus network-level warnings: ARP spoofing (one MAC for several addresses / the gateway), new devices since the
+# previous discovery, and risky services this computer exposes on the network. Read-only.
+$iocDir = Join-Path $scriptDir 'iocs'
+$badIp = @{}; $relays = New-Object 'System.Collections.Generic.HashSet[string]'
+foreach ($f in @((Join-Path $iocDir 'feeds\combined_iocs.csv'), (Join-Path $iocDir 'updates\darkweb_iocs.csv'), (Join-Path $iocDir 'darkweb_iocs.csv'))) {
+    if (-not (Test-Path -LiteralPath $f)) { continue }
+    try { foreach ($line in [IO.File]::ReadLines($f)) { $m = [regex]::Match($line, '^"?ip"?\s*,\s*"?([^",]+)"?\s*,\s*"?([^"]*)'); if ($m.Success -and $m.Groups[1].Value -notmatch '^(192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)') { $badIp[$m.Groups[1].Value.Trim()] = $m.Groups[2].Value } } } catch { }
+}
+foreach ($f in @((Join-Path $iocDir 'feeds\combined_relays.txt'), (Join-Path $iocDir 'updates\tor_relays.txt'), (Join-Path $iocDir 'tor_relays.txt'))) {
+    if (Test-Path -LiteralPath $f) { try { foreach ($l in [IO.File]::ReadLines($f)) { $v = $l.Trim(); if ($v -match '^\d{1,3}(\.\d{1,3}){3}$') { [void]$relays.Add($v) } } } catch { } }
+}
+$ind = New-Object System.Collections.Generic.List[object]
+function Add-NetFinding([string]$cat, [string]$sev, [string]$indicator, [string]$evidence, [string]$path, $procId, [string]$remote, [string]$action) {
+    $script:ind.Add([PSCustomObject]@{ TimeUtc = (Get-Date).ToUniversalTime().ToString('o'); Category = $cat; Severity = $sev; Indicator = $indicator; Evidence = $evidence; Path = $path; ProcessId = $procId; RemoteAddress = $remote; Action = $action })
+}
+$procs = @{}; try { foreach ($p in Get-CimInstance Win32_Process -ErrorAction Stop) { $procs[[int]$p.ProcessId] = $p } } catch { }
+$conns = New-Object System.Collections.Generic.List[object]
+try {
+    foreach ($c in Get-NetTCPConnection -State Established, SynSent -ErrorAction Stop) {
+        $ra = [string]$c.RemoteAddress
+        if ($ra -match '^(127\.|::1$|0\.0\.0\.0)') { continue }
+        $pr = $procs[[int]$c.OwningProcess]; $exe = if ($pr) { [string]$pr.ExecutablePath } else { '' }; $pn = if ($pr) { $pr.Name } else { "PID $($c.OwningProcess)" }
+        $feed = if ($badIp.ContainsKey($ra)) { $badIp[$ra] } else { '' }
+        $tor = $relays.Contains($ra) -or $c.RemotePort -in 9001, 9030, 9050, 9150
+        $private = $ra -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|fe80:|fd)'
+        $conns.Add([PSCustomObject]@{ Process = $pn; ProcessId = $c.OwningProcess; Path = $exe; LocalPort = $c.LocalPort; RemoteAddress = $ra; RemotePort = $c.RemotePort; State = [string]$c.State
+            Scope = $(if ($private) { 'local network' } else { 'internet' }); ThreatFeed = $feed; TorRelay = $(if ($tor) { 'yes' } else { '' }) })
+        if ($feed) { Add-NetFinding 'C2Beacon' 'High' "Connection to an address on a threat feed: ${ra}:$($c.RemotePort) by $pn" $feed $exe $c.OwningProcess $ra 'Block the address (Quarantine > Block IP), stop the process and run a malware scan.' }
+        elseif ($tor) { Add-NetFinding 'Darkweb' 'Medium' "Connection to a Tor relay or Tor port: ${ra}:$($c.RemotePort) by $pn" 'Tor relay list / Tor port' $exe $c.OwningProcess $ra 'Check that Tor use is allowed on this computer.' }
+        if ($exe -match '(?i)\\(Temp|AppData\\Local\\Temp|Downloads|Users\\Public)\\' -and -not $private) { Add-NetFinding 'Malware' 'High' "Program in a temporary or download folder talks to the internet: $pn -> ${ra}:$($c.RemotePort)" $exe $exe $c.OwningProcess $ra 'Check the file (Check file / VirusTotal) and quarantine it if unknown.' }
+        if ($c.RemotePort -in 4444, 1337, 31337, 6667, 50050, 3333, 5555, 7777, 14444 -and -not $private) { Add-NetFinding 'C2Beacon' 'Medium' "Connection to a port used by C2 / miners: ${ra}:$($c.RemotePort) by $pn" "port $($c.RemotePort)" $exe $c.OwningProcess $ra 'Identify the program; block the address if it is not expected.' }
+    }
+} catch { Write-Host "    [!] Connection list failed: $($_.Exception.Message)" -ForegroundColor Yellow }
+$conns | Sort-Object Scope, Process | Export-Csv -Path (Join-Path $outputPath 'Network_Connections.csv') -NoTypeInformation -Encoding UTF8
+
+# ARP spoofing: one MAC answering for several addresses (the gateway especially).
+foreach ($g in $rows | Where-Object { $_.MAC -and $_.MAC -notmatch '^(FF:|00:00:00)' } | Group-Object MAC | Where-Object Count -gt 1) {
+    $ips = ($g.Group.IP -join ', ')
+    $sev = if ($gateway -and $g.Group.IP -contains $gateway) { 'High' } else { 'Medium' }
+    Add-NetFinding 'Network' $sev "One MAC address ($($g.Name)) answers for several addresses: $ips$(if ($sev -eq 'High') { ' including the gateway (possible ARP spoofing / man-in-the-middle)' })" 'ARP table' '' '' $g.Group[0].IP 'Check the device with this MAC; if it is not a router or VPN, disconnect it and clear the ARP cache (arp -d *).'
+}
+# New devices since the previous discovery of this subnet.
+$prev = Get-ChildItem -LiteralPath $OutputRoot -Directory -Filter 'NetDiscover_*' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $outputPath -and (Test-Path (Join-Path $_.FullName 'Network_Devices.csv')) } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($prev) {
+    $known = @{}; foreach ($r in Import-Csv (Join-Path $prev.FullName 'Network_Devices.csv')) { if ($r.MAC) { $known[$r.MAC] = $r.IP } }
+    foreach ($r in $rows | Where-Object { $_.MAC -and -not $known.ContainsKey($_.MAC) -and $_.IP -ne $ip4.IPAddress }) {
+        Add-NetFinding 'Network' 'Low' "New device on the network since $($prev.LastWriteTime.ToString('yyyy-MM-dd HH:mm')): $($r.IP) $($r.Hostname) ($($r.DeviceType), $($r.Vendor))".Replace(' ()', '') 'compared with the previous discovery' '' '' $r.IP 'Make sure you know this device.'
+    }
+}
+# Risky services this computer exposes to the network.
+try {
+    $risky = @{ 21 = 'FTP'; 23 = 'Telnet'; 135 = 'RPC'; 139 = 'NetBIOS'; 445 = 'SMB'; 3389 = 'RDP'; 5900 = 'VNC'; 5985 = 'WinRM'; 1433 = 'SQL Server'; 3306 = 'MySQL'; 11434 = 'Ollama AI API' }
+    foreach ($l in Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalAddress -in '0.0.0.0', '::' -and $risky.ContainsKey([int]$_.LocalPort) } | Sort-Object LocalPort -Unique) {
+        $pn = if ($procs[[int]$l.OwningProcess]) { $procs[[int]$l.OwningProcess].Name } else { "PID $($l.OwningProcess)" }
+        $sev = if ($l.LocalPort -in 21, 23, 5900, 11434) { 'Medium' } else { 'Low' }
+        Add-NetFinding 'ExposedService' $sev "$($risky[[int]$l.LocalPort]) (port $($l.LocalPort)) is open to the network ($pn)" 'listening on all addresses' '' $l.OwningProcess '' 'Turn the service off if unused, or allow it only from trusted addresses in Windows Firewall.'
+    }
+} catch { }
+if ($ind.Count) { $ind | Export-Csv -Path (Join-Path $outputPath 'Network_Indicators.csv') -NoTypeInformation -Encoding UTF8 }
+else { '"TimeUtc","Category","Severity","Indicator","Evidence","Path","ProcessId","RemoteAddress","Action"' | Out-File -FilePath (Join-Path $outputPath 'Network_Indicators.csv') -Encoding UTF8 }
+
 $byType = $rows | Group-Object DeviceType | Sort-Object Count -Descending
 @(
     'EFD - network device discovery'
@@ -300,6 +363,8 @@ $byType = $rows | Group-Object DeviceType | Sort-Object Count -Descending
     $(if ($warning) { "Warning     : $warning" })
     "Port probe  : $(if ($PortProbe) { '135, 139, 445, 22, 62078' } else { 'off' })"
     "Devices     : $($rows.Count)"
+    "Connections : $($conns.Count) active ($(@($conns | Where-Object Scope -eq 'internet').Count) to the internet), threat-feed matches $(@($conns | Where-Object ThreatFeed).Count), Tor $(@($conns | Where-Object TorRelay).Count)$(if (-not $badIp.Count) { ' (no threat feeds downloaded: run Threat Intel Feeds)' })"
+    "Findings    : $($ind.Count) (see Network_Indicators.csv)"
     ''
     'By device type (guesses from TTL, vendor list, names and ports)'
     ($byType | ForEach-Object { '  {0,-34} {1}' -f $_.Name, $_.Count })
