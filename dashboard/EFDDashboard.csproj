@@ -33,7 +33,7 @@
     <Compile Include="..\shared\XlsxWriter.cs" Link="shared\XlsxWriter.cs" />
     <Compile Include="..\shared\Remediation.cs" Link="shared\Remediation.cs" />
     <Compile Include="..\shared\DriveRemoval.cs" Link="shared\DriveRemoval.cs" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
 
 </Project>
