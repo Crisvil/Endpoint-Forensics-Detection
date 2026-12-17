@@ -1,4 +1,5 @@
 using EFD.Server;
+using Microsoft.Data.Sqlite;
 
 namespace EFD.Tests;
 
@@ -23,6 +24,7 @@ public sealed class DbBackupTests
         }
         finally
         {
+            SqliteConnection.ClearAllPools();
             if (File.Exists(data)) File.Delete(data);
             if (File.Exists(backup)) File.Delete(backup);
         }
